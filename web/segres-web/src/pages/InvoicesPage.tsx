@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, Download, Eye, EyeOff, FileSpreadsheet, FileText, Printer, Search } from 'lucide-react';
 import './InvoicesPage.css';
 
@@ -12,6 +12,18 @@ const csvCell = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""'
 const duration = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 const isStandby = (item: Invoice) => item.description?.replaceAll('_', '').toLocaleUpperCase('es-PE').includes('STANDBY') ?? false;
 const printDate = (value: Date) => value.toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+const isoToDisplayDate = (value: string) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : '';
+};
+const displayToIsoDate = (value: string) => {
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
+  if (!match) return null;
+  const [, day, month, year] = match;
+  const candidate = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  return candidate.getUTCFullYear() === Number(year) && candidate.getUTCMonth() === Number(month) - 1 && candidate.getUTCDate() === Number(day)
+    ? `${year}-${month}-${day}` : null;
+};
 
 export default function InvoicesPage() {
   const [from, setFrom] = useState(''); const [to, setTo] = useState(''); const [search, setSearch] = useState('');
@@ -99,7 +111,7 @@ export default function InvoicesPage() {
       ['Servicios', summary ? summary.count.toLocaleString('es-PE') : '—', 'Registros en el filtro'],
     ].map(([label, value, note]) => <article className="metric-card invoice-metric" key={label}><div className="metric-top"><span className="metric-icon"><FileText size={17}/></span><span className="metric-value">{value}</span></div><p className="metric-label">{label}</p><p className="metric-note">{note}</p></article>)}</div>
     {!!summary?.rateBreakdown.length && <section className="panel invoice-rate-summary"><div className="invoice-rate-summary-heading"><div><h2>Resumen por tarifa</h2><p>Horas facturables y días STAND BY del período filtrado.</p></div></div><div className="invoice-rate-summary-list"><div className="invoice-rate-summary-labels"><span>TIEMPO / SERVICIO</span><span>IMPORTE POR HORA / DÍA</span><span>TOTAL</span></div>{summary.rateBreakdown.map(rate => <div className="invoice-rate-summary-row" key={rate.hourlyRate}><strong>{rate.standbyDays > 0 ? `${rate.standbyDays} ${rate.standbyDays === 1 ? 'día' : 'días'} STAND BY` : `${duration(rate.durationMinutes)} horas facturables`}</strong><span>{money(rate.hourlyRate)} <small>{rate.standbyDays > 0 ? '/ día' : '/ hora'}</small></span><b>{money(rate.amount)}</b></div>)}</div></section>}
-    <section className="panel machine-panel invoice-panel"><div className="panel-heading machine-toolbar invoice-toolbar"><div><h2>Detalle de servicios</h2><p className="muted">Busca por reporte o máquina y delimita las fechas.</p></div><div className="invoice-filters"><label className="table-search"><Search size={15}/><input value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} placeholder="Buscar reporte o máquina" aria-label="Buscar reporte o máquina"/></label><label className="invoice-date"><CalendarDays size={14}/><input aria-label="Fecha inicial" type="date" value={from} onChange={event => { setFrom(event.target.value); setPage(1); }}/></label><label className="invoice-date"><CalendarDays size={14}/><input aria-label="Fecha final" type="date" value={to} onChange={event => { setTo(event.target.value); setPage(1); }}/></label></div></div>
+    <section className="panel machine-panel invoice-panel"><div className="panel-heading machine-toolbar invoice-toolbar"><div><h2>Detalle de servicios</h2><p className="muted">Busca por reporte o máquina y delimita las fechas.</p></div><div className="invoice-filters"><label className="table-search"><Search size={15}/><input value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} placeholder="Buscar reporte o máquina" aria-label="Buscar reporte o máquina"/></label><InvoiceDateFilter label="Fecha inicial" value={from} onChange={value => { setFrom(value); setPage(1); }}/><InvoiceDateFilter label="Fecha final" value={to} onChange={value => { setTo(value); setPage(1); }}/></div></div>
       {error ? <div className="table-message"><strong>No se pudo consultar facturación</strong><p>{error}</p></div> : <div className="table-scroll"><table className="data-table invoice-table"><thead><tr><th>FECHA</th><th>MÁQUINA</th><th>SERIE</th><th>REPORTE</th><th>TIPO DE DÍA</th><th>HORA SOLUCIÓN</th><th className="numeric-cell">IMPORTE X HORA</th><th className="numeric-cell">IMPORTE USD</th><th className="invoice-detail-heading">DETALLE</th></tr></thead><tbody>{loading ? Array.from({ length: 5 }, (_, index) => <tr key={index}><td colSpan={9}><div className="skeleton"/></td></tr>) : data?.items.length ? data.items.map(item => <Fragment key={item.id}><tr><td>{date(item.date)}</td><td><strong className="table-primary">{item.machine || '—'}</strong></td><td>{item.serial || '—'}</td><td><span className="report-code">{item.report || 'Sin reporte'}</span></td><td><span className={`invoice-day-pill ${item.dayType.toLocaleLowerCase('es-PE').normalize('NFD').replace(/[\u0300-\u036f]/g, '')}`}>{item.dayType}</span></td><td>{item.solutionTime || '—'}</td><td className="numeric-cell">{item.hourlyRate === null ? '—' : <>{money(item.hourlyRate)} <small className="invoice-rate-unit">{item.description?.replaceAll('_', '').toLocaleUpperCase('es-PE').includes('STANDBY') ? '/ día' : '/ hora'}</small></>}</td><td className={`numeric-cell invoice-total ${item.total < 0 ? 'invoice-credit' : ''}`}>{money(item.total)}</td><td className="invoice-detail-action-cell"><button type="button" className="invoice-expand-button" aria-expanded={expandedId === item.id} aria-controls={expandedId === item.id ? `invoice-detail-${item.id}` : undefined} aria-label={`${expandedId === item.id ? 'Ocultar' : 'Ver'} desglose del reporte ${item.report || ''}`} title="Ver desglose de facturación" onClick={() => setExpandedId(current => current === item.id ? null : item.id)}>{expandedId === item.id ? <EyeOff size={15}/> : <Eye size={15}/>}</button></td></tr>{expandedId === item.id && <tr id={`invoice-detail-${item.id}`} className="invoice-detail-row"><td colSpan={9}><div className="invoice-breakdown"><div><small>Hora de llegada</small><strong>{time(item.arrival)}</strong></div><div><small>Hora de reinicio</small><strong>{time(item.restartTime)}</strong></div><div><small>Hora de salida</small><strong>{time(item.departure)}</strong></div><div><small>Tramo 75</small><strong>{item.time75 || '—'}</strong><span>{money(item.amount75)}</span></div><div><small>Tramo 100</small><strong>{item.time100 || '—'}</strong><span>{money(item.amount100)}</span></div></div></td></tr>}</Fragment>) : <tr><td colSpan={9}><div className="empty-table"><span><FileText size={19}/></span><strong>No hay facturas en este período</strong><p>Cambia el rango de fechas o el término de búsqueda.</p></div></td></tr>}</tbody></table></div>}
       <div className="table-footer"><span>{data ? `Mostrando ${first}–${last} de ${data.total} servicios` : 'Cargando facturas…'}</span><div className="pagination"><button aria-label="Página anterior" disabled={!data || page <= 1 || loading} onClick={() => setPage(value => Math.max(1, value - 1))}><ChevronLeft size={16}/></button><span className="page-indicator" aria-live="polite"><span className="page-current" aria-current="page">{data?.page ?? page}</span><span className="page-count">de {pageCount}</span></span><button aria-label="Página siguiente" disabled={!data || page >= pageCount || loading} onClick={() => setPage(value => value + 1)}><ChevronRight size={16}/></button></div></div>
     </section>
@@ -144,4 +156,35 @@ function InvoicePrintDocument({ data, from, to, search }: { data: InvoicePrintDa
     </table>
     <footer className="invoice-print-footer"><span>Reporte informativo según las reglas de facturación configuradas en SEGRES.</span><span className="invoice-print-page-number"/></footer>
   </article>;
+}
+
+function InvoiceDateFilter({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  const [displayValue, setDisplayValue] = useState(isoToDisplayDate(value));
+  const [invalid, setInvalid] = useState(false);
+  const pickerRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!invalid) setDisplayValue(isoToDisplayDate(value));
+  }, [invalid, value]);
+
+  function updateText(next: string) {
+    setDisplayValue(next);
+    if (!next.trim()) { setInvalid(false); onChange(''); return; }
+    const parsed = displayToIsoDate(next);
+    setInvalid(!parsed);
+    if (parsed) onChange(parsed);
+  }
+
+  function openPicker() {
+    const picker = pickerRef.current;
+    if (!picker) return;
+    try { picker.showPicker(); } catch { picker.focus(); picker.click(); }
+  }
+
+  return <div className={`invoice-date${invalid ? ' invoice-date-invalid' : ''}`}>
+    <input className="invoice-date-text" type="text" inputMode="numeric" value={displayValue} placeholder="dd/mm/aaaa" aria-label={label} aria-invalid={invalid}
+      onChange={event => updateText(event.target.value)} onBlur={() => { if (invalid) { setDisplayValue(isoToDisplayDate(value)); setInvalid(false); } }}/>
+    <button type="button" className="invoice-date-picker-button" aria-label={`Elegir ${label.toLocaleLowerCase('es-PE')}`} onClick={openPicker}><CalendarDays size={14}/></button>
+    <input ref={pickerRef} className="invoice-date-native-picker" type="date" value={value} tabIndex={-1} aria-hidden="true" onChange={event => { setInvalid(false); onChange(event.target.value); setDisplayValue(isoToDisplayDate(event.target.value)); }}/>
+  </div>;
 }
