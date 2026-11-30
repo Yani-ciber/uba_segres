@@ -19,8 +19,8 @@ export type InvoicePdfSummary = {
   rateBreakdown: { hourlyRate: number; durationMinutes: number; standbyDays: number; amount: number }[];
 };
 
-const PAGE_WIDTH = 595.28;
-const PAGE_HEIGHT = 841.89;
+const PAGE_WIDTH = 841.89;
+const PAGE_HEIGHT = 595.28;
 const MARGIN = 30;
 const CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2;
 const WIN_ANSI: Record<number, number> = {
@@ -99,7 +99,7 @@ export function downloadInvoicePdf(options: {
       rule(MARGIN, 62, PAGE_WIDTH - MARGIN, '0.13 0.53 0.48', 1.2);
 
       const gap = 7;
-      const cardWidth = (CONTENT_WIDTH - gap) / 2;
+      const cardWidth = (CONTENT_WIDTH - gap * 3) / 4;
       const cardHeight = 37;
       const totals = [
         ['SERVICIOS', options.summary.count.toLocaleString('es-PE')],
@@ -108,19 +108,19 @@ export function downloadInvoicePdf(options: {
         ['TOTAL CON IGV', money(options.summary.total)],
       ];
       totals.forEach(([label, value], index) => {
-        const x = MARGIN + (index % 2) * (cardWidth + gap);
-        const top = 72 + Math.floor(index / 2) * (cardHeight + 6);
+        const x = MARGIN + index * (cardWidth + gap);
+        const top = 72;
         const emphasized = index === 3;
         rect(x, top, cardWidth, cardHeight, emphasized ? '0.94 0.97 0.96' : '1 1 1', emphasized ? '0.62 0.80 0.76' : '0.85 0.89 0.92');
         text(label, x + 10, top + 13, 6.2, true, '0.40 0.47 0.54');
         text(value, x + 10, top + 29, 10.5, true, emphasized ? '0.08 0.43 0.39' : '0.09 0.19 0.29');
       });
-      cursor = 166;
+      cursor = 117;
 
       if (options.summary.rateBreakdown.length) {
         text('Desglose por tarifa', MARGIN, cursor + 10, 9, true, '0.12 0.22 0.32');
         cursor += 17;
-        const cols = [MARGIN + 8, MARGIN + 202, PAGE_WIDTH - MARGIN - 8];
+        const cols = [MARGIN + 8, MARGIN + CONTENT_WIDTH * 0.55, PAGE_WIDTH - MARGIN - 8];
         rect(MARGIN, cursor, CONTENT_WIDTH, 17, '0.95 0.96 0.97');
         text('TARIFA APLICADA', cols[0], cursor + 11, 6, true, '0.38 0.45 0.52');
         text('TIEMPO / DÍAS', cols[1], cursor + 11, 6, true, '0.38 0.45 0.52');
@@ -144,8 +144,8 @@ export function downloadInvoicePdf(options: {
     }
 
     const columns = [
-      { title: 'FECHA', width: 56 }, { title: 'MÁQUINA / SERIE', width: 91 }, { title: 'REPORTE', width: 71 },
-      { title: 'TIPO DE DÍA', width: 67 }, { title: 'HORA SOLUCIÓN', width: 69 }, { title: 'TARIFA', width: 82 }, { title: 'IMPORTE USD', width: CONTENT_WIDTH - 436 },
+      { title: 'FECHA', width: 66 }, { title: 'MÁQUINA / SERIE', width: 142 }, { title: 'REPORTE', width: 125 },
+      { title: 'TIPO DE DÍA', width: 100 }, { title: 'HORA SOLUCIÓN', width: 110 }, { title: 'TARIFA', width: 120 }, { title: 'IMPORTE USD', width: CONTENT_WIDTH - 663 },
     ];
     rect(MARGIN, cursor, CONTENT_WIDTH, 20, '0.94 0.96 0.97');
     let x = MARGIN;
@@ -171,8 +171,8 @@ export function downloadInvoicePdf(options: {
     cellLines.forEach((lines, index) => {
       const column = layout.columns[index];
       lines.forEach((line, lineIndex) => {
-        const textX = index === 6 ? x + column.width - 3 - line.length * 3.2 : x + 3;
-        text(line, textX, cursor + 9 + lineIndex * 8, 6.5, index === 6, index === 6 ? '0.13 0.24 0.34' : '0.25 0.34 0.43');
+        const textX = index === 6 ? x + column.width - 3 - line.length * 3.5 : x + 3;
+        text(line, textX, cursor + 9 + lineIndex * 8, 7, index === 6, index === 6 ? '0.13 0.24 0.34' : '0.25 0.34 0.43');
       });
       x += column.width;
     });
