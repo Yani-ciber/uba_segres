@@ -161,8 +161,8 @@ export function downloadInvoicePdf(options: {
   let layout = beginPage(false);
   for (const row of options.items) {
     const standby = isStandby(row);
-    const values = [date(row.date), `${row.machine || '—'}${row.serial ? `\n${row.serial}` : ''}`, row.report || 'Sin reporte', row.dayType || '—', row.solutionTime || '—', row.hourlyRate === null ? '—' : `${money(row.hourlyRate)} / ${standby ? 'día' : 'h'}`, money(row.total)];
-    const cellLines = values.map((value, index) => value.split('\n').flatMap(part => wrap(part, Math.max(7, Math.floor((layout.columns[index].width - 6) / 3.6)))));
+    const values = [date(row.date), `${row.machine || '—'}${row.serial ? ` - ${row.serial}` : ''}`, row.report || 'Sin reporte', row.dayType || '—', row.solutionTime || '—', row.hourlyRate === null ? '—' : `${money(row.hourlyRate)} / ${standby ? 'día' : 'h'}`, money(row.total)];
+    const cellLines = values.map((value, index) => wrap(value, Math.max(7, Math.floor((layout.columns[index].width - 6) / 3.6))));
     const lineCount = Math.max(...cellLines.map(lines => lines.length));
     const rowHeight = Math.max(20, 7.5 * lineCount + 8);
     if (cursor + rowHeight > layout.maxBottom) layout = beginPage(true);
