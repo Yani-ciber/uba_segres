@@ -1,0 +1,1892 @@
+﻿SQL_STORED_PROCEDURE|dbo|RegistrarEntradaRepuesto|CREATE PROCEDURE [dbo].[RegistrarEntradaRepuesto]
+    @Codigo NVARCHAR(50),
+    @Cantidad INT,
+    @Motivo NVARCHAR(255) = NULL,
+    @IdTecnico INT = NULL,
+    @Sede NVARCHAR(255) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @IdRepuesto INT;
+
+    SELECT @IdRepuesto = IdRepuesto FROM Repuesto WHERE Codigo = @Codigo;
+
+    IF @IdRepuesto IS NULL
+    BEGIN
+        RAISERROR('El repuesto con el código especificado no existe.', 16, 1);
+        RETURN;
+    END
+
+    -- Verificar si el técnico existe
+    IF @IdTecnico IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM TipoTecnico WHERE IdTecnico = @IdTecnico
+    )
+    BEGIN
+        RAISERROR('El técnico no existe.', 16, 1);
+        RETURN;
+    END
+
+    INSERT INTO MovimientoRepuesto (IdRepuesto, TipoMovimiento, Cantidad, Motivo, IdTecnico, Sede)
+    VALUES (@IdRepuesto, 'Entrada', @Cantidad, @Motivo, @IdTecnico, @Sede);
+
+    UPDATE Repuesto
+    SET 
+        StockActual = StockActual + @Cantidad,
+        FechaUltimaEntrada = GETDATE()
+    WHERE IdRepuesto = @IdRepuesto;
+END
+
+SQL_STORED_PROCEDURE|dbo|RegistrarSalidaRepuesto|CREATE PROCEDURE [dbo].[RegistrarSalidaRepuesto]
+    @Codigo NVARCHAR(50),
+    @Cantidad INT,
+    @Motivo NVARCHAR(255) = NULL,
+    @IdMantenimiento INT = NULL,
+    @IdTecnico INT = NULL,
+    @Sede NVARCHAR(255) -- aquí agregas la sede
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @IdRepuesto INT, @StockActual INT;
+
+    -- Filtrar también por la sede (observación)
+    SELECT @IdRepuesto = IdRepuesto, @StockActual = StockActual
+    FROM Repuesto
+    WHERE Codigo = @Codigo AND Observaciones = @Sede;
+
+    IF @IdRepuesto IS NULL
+    BEGIN
+        RAISERROR('El repuesto con el código y sede especificados no existe.', 16, 1);
+        RETURN;
+    END
+
+    IF @Cantidad > @StockActual
+    BEGIN
+        RAISERROR('No hay suficiente stock disponible.', 16, 1);
+        RETURN;
+    END
+
+    IF @IdTecnico IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM TipoTecnico WHERE IdTecnico = @IdTecnico
+    )
+    BEGIN
+        RAISERROR('El técnico no existe.', 16, 1);
+        RETURN;
+    END
+
+    INSERT INTO MovimientoRepuesto (
+        IdRepuesto, TipoMovimiento, Cantidad, Motivo, IdMantenimiento, IdTecnico, Sede
+    )
+    VALUES (
+        @IdRepuesto, 'Salida', @Cantidad, @Motivo, @IdMantenimiento, @IdTecnico, @Sede
+    );
+
+    IF @StockActual - @Cantidad < 0
+    BEGIN
+        RAISERROR('La operación dejaría el stock en negativo.', 16, 1);
+        RETURN;
+    END
+
+    UPDATE Repuesto
+    SET 
+        StockActual = (StockActual +1) - @Cantidad,
+        FechaUltimaSalida = GETDATE()
+    WHERE IdRepuesto = @IdRepuesto;
+END
+
+SQL_STORED_PROCEDURE|dbo|sp_ActualizarControlVidaUtil|CREATE   PROCEDURE sp_ActualizarControlVidaUtil
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    TRUNCATE TABLE ControlVidaUtilCache;
+
+    INSERT INTO ControlVidaUtilCache (
+        Maquina,
+        Codigo,
+        UltimoContador,
+        VidaUtil,
+        ProduccionUsada,
+        [% Uso],
+        Ratio,
+        UltimoCambio,
+        PrediccionFecha,
+        ProximoCambio,
+        Estado,
+        Confiabilidad
+    )
+    SELECT
+        Maquina,
+        Codigo,
+        UltimoContador,
+        VidaUtil,
+        ProduccionUsada,
+        [% Uso],
+        Ratio,
+        UltimoCambio,
+        PrediccionFecha,
+        ProximoCambio,
+        Estado,
+        Confiabilidad
+    FROM vw_ControlVidaUtilPiezas;
+END;
+SQL_STORED_PROCEDURE|dbo|sp_ActualizarDetalleVidaUtilPieza|CREATE   PROCEDURE sp_ActualizarDetalleVidaUtilPieza
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    TRUNCATE TABLE DetalleVidaUtilPieza;
+
+    INSERT INTO DetalleVidaUtilPieza (
+        Reporte,
+        Pieza,
+        Maquina,
+        Fecha,
+        ContadorAnterior,
+        ContadorFinal,
+        Produccion,
+        Estado,
+        DatosValidos,
+        DiferenciaDias,
+        Q1_Inicial,
+        Q3_Inicial,
+        Q1_Real,
+        Q3_Real,
+        MTBF_Real,
+        Desviacion,
+        Ratio,
+        UsoActual,
+        CambioPreventivo,
+        VidaRestante,
+        PromedioDias,
+        ProduccionPorDia,
+        DiasRestantes,
+        FechaEstimadaCambio,
+        EstadoCambio,
+        ProximoMantenimiento
+    )
+
+SELECT Reporte
+      ,Pieza
+      ,Maquina
+      ,Fecha
+      ,ContadorAnterior
+      ,ContadorFinal
+      ,Produccion
+      ,Estado
+      ,DatosValidos
+      ,DiferenciaDias
+      ,Q1_Inicial
+      ,Q3_Inicial
+      ,Q1_Real
+      ,Q3_Real
+      ,MTBF_Real
+      ,Desviacion
+      ,Ratio
+      ,UsoActual
+      ,CambioPreventivo
+      ,VidaRestante
+      ,PromedioDias
+      ,ProduccionPorDia
+      ,DiasRestantes
+      ,FechaEstimadaCambio
+      ,EstadoCambio
+      ,ProximoMantenimiento
+  FROM vw_ProyeccionPiezasPreventivo
+
+END;
+SQL_STORED_PROCEDURE|dbo|sp_AnalisisPredictivo|CREATE PROCEDURE sp_AnalisisPredictivo
+    @Anio INT,                  -- Año que el usuario selecciona
+    @Maquinas VARCHAR(MAX),      -- Lista de máquinas (separada por comas)
+    @Tipos VARCHAR(MAX)          -- Lista de tipos de mantenimiento (separada por comas)
+AS
+BEGIN
+    WITH Base AS (
+        SELECT
+            m.Maquina,
+            tm.Nombre,
+            p.Codigo,
+            p.Pieza,
+            DATENAME(MONTH, m.Fecha) AS Mes,
+            MONTH(m.Fecha) AS MesNumero,
+            SUM(p.Cantidad) AS Cantidad
+        FROM Mantenimiento m
+        INNER JOIN Pieza p ON p.IdMantenimiento = m.Id
+        INNER JOIN TipoMantenimiento tm ON tm.IdTipo = m.Id
+        WHERE
+            YEAR(m.Fecha) = @Anio -- Filtrado por Año
+            AND m.Maquina IN (SELECT value FROM STRING_SPLIT(@Maquinas, ',')) -- Filtrado por Máquinas
+            AND tm.Nombre IN (SELECT value FROM STRING_SPLIT(@Tipos, ',')) -- Filtrado por Tipos
+        GROUP BY
+            m.Maquina, tm.Nombre, p.Codigo, p.Pieza,
+            DATENAME(MONTH, m.Fecha), MONTH(m.Fecha)
+    ),
+    PivotMeses AS (
+        SELECT *
+        FROM Base
+        PIVOT (
+            SUM(Cantidad)
+            FOR Mes IN (
+                [enero],[febrero],[marzo],[abril],[mayo],[junio],
+                [julio],[agosto],[septiembre],[octubre],[noviembre],[diciembre]
+            )
+        ) p
+    ),
+    Final AS (
+        SELECT
+            Maquina,
+            Codigo,
+            Pieza,
+
+            ISNULL([enero],0)       AS Enero,
+            ISNULL([febrero],0)    AS Febrero,
+            ISNULL([marzo],0)      AS Marzo,
+            ISNULL([abril],0)      AS Abril,
+            ISNULL([mayo],0)       AS Mayo,
+            ISNULL([junio],0)      AS Junio,
+            ISNULL([julio],0)      AS Julio,
+            ISNULL([agosto],0)     AS Agosto,
+            ISNULL([septiembre],0) AS Septiembre,
+            ISNULL([octubre],0)    AS Octubre,
+            ISNULL([noviembre],0)  AS Noviembre,
+            ISNULL([diciembre],0)  AS Diciembre,
+
+            -- CUENTA (MESES DISTINTOS)
+            (CASE WHEN ISNULL([enero],0) > 0 THEN 1 ELSE 0 END +
+            CASE WHEN ISNULL([febrero],0) > 0 THEN 1 ELSE 0 END +
+            CASE WHEN ISNULL([marzo],0) > 0 THEN 1 ELSE 0 END +
+            CASE WHEN ISNULL([abril],0) > 0 THEN 1 ELSE 0 END +
+            CASE WHEN ISNULL([mayo],0) > 0 THEN 1 ELSE 0 END +
+            CASE WHEN ISNULL([junio],0) > 0 THEN 1 ELSE 0 END +
+            CASE WHEN ISNULL([julio],0) > 0 THEN 1 ELSE 0 END +
+            CASE WHEN ISNULL([agosto],0) > 0 THEN 1 ELSE 0 END +
+            CASE WHEN ISNULL([septiembre],0) > 0 THEN 1 ELSE 0 END +
+            CASE WHEN ISNULL([octubre],0) > 0 THEN 1 ELSE 0 END +
+            CASE WHEN ISNULL([noviembre],0) > 0 THEN 1 ELSE 0 END +
+            CASE WHEN ISNULL([diciembre],0) > 0 THEN 1 ELSE 0 END) AS Cuenta,
+
+            -- SUMA TOTAL
+            ISNULL([enero],0)+ISNULL([febrero],0)+ISNULL([marzo],0)+
+            ISNULL([abril],0)+ISNULL([mayo],0)+ISNULL([junio],0)+
+            ISNULL([julio],0)+ISNULL([agosto],0)+ISNULL([septiembre],0)+
+            ISNULL([octubre],0)+ISNULL([noviembre],0)+ISNULL([diciembre],0) AS SumaTotal
+        FROM PivotMeses
+    )
+    SELECT *,
+           DENSE_RANK() OVER (PARTITION BY Maquina ORDER BY Cuenta DESC) AS Ranking
+    FROM Final
+    WHERE Cuenta > 0
+    ORDER BY Maquina, Ranking;
+END;
+
+SQL_STORED_PROCEDURE|dbo|sp_ForecastPiezas|CREATE PROCEDURE sp_ForecastPiezas
+    @Anio INT,  -- Año seleccionado
+    @Tipos NVARCHAR(MAX)  -- Tipo de mantenimiento
+AS
+BEGIN
+    SET LANGUAGE Spanish;
+
+    WITH UltimoUso AS (
+        SELECT
+            Maquina,
+            Codigo,
+            MAX(MONTH(Fecha)) AS UltimoMes
+        FROM Mantenimiento m
+        INNER JOIN Pieza p ON p.IdMantenimiento = m.Id
+        WHERE YEAR(m.Fecha) = @Anio  -- Año dinámico
+        AND m.Tipo IN (SELECT value FROM STRING_SPLIT(@Tipos, ','))  -- Tipos de mantenimiento dinámicos
+        GROUP BY Maquina, Codigo
+    ),
+    Frecuencia AS (
+        SELECT
+            Maquina,
+            Codigo,
+            COUNT(DISTINCT MONTH(Fecha)) AS Cuenta
+        FROM Mantenimiento m
+        INNER JOIN Pieza p ON p.IdMantenimiento = m.Id
+        WHERE YEAR(m.Fecha) = @Anio  -- Año dinámico
+        AND m.Tipo IN (SELECT value FROM STRING_SPLIT(@Tipos, ','))  -- Tipos de mantenimiento dinámicos
+        GROUP BY Maquina, Codigo
+    ),
+    FrecuenciaMaxima AS (
+        SELECT 
+            f.Maquina,
+            f.Codigo,
+            f.Cuenta,
+            u.UltimoMes,
+            ROW_NUMBER() OVER (PARTITION BY f.Maquina, f.Codigo ORDER BY f.Cuenta DESC) AS RowNum
+        FROM Frecuencia f
+        JOIN UltimoUso u ON f.Maquina = u.Maquina AND f.Codigo = u.Codigo
+    )
+    -- Seleccionamos solo la fila con el recuento máximo para cada pieza por máquina
+    SELECT
+        f.Maquina,
+        f.Codigo,
+        f.Cuenta,
+        DATENAME(MONTH, DATEADD(MONTH, f.UltimoMes-1, '2025-01-01')) AS UltimoMes,
+        DATENAME(MONTH, DATEADD(MONTH, f.UltimoMes + (12 / f.Cuenta), '2025-01-01')) AS ProximoMes
+    FROM FrecuenciaMaxima f
+    WHERE f.RowNum = 1
+    AND f.Cuenta >= 2
+    AND f.Codigo != 'Ninguna'
+    AND f.Codigo != '-'
+    ORDER BY f.Maquina, f.Codigo;
+END;
+
+VIEW|dbo|Factura|
+CREATE VIEW [dbo].[Factura] AS
+SELECT DISTINCT
+    m.Fecha,
+    m.Reporte,
+    m.HoraLlegada,
+    m.HoraSalida,
+
+    -- Tipo de día
+    calc.TipoDia,
+
+    -- Tiempos en formato HH:MM (CHAR(5))
+    calc.TiempoTramo75,
+    calc.TiempoTramo100,
+
+    -- Montos por tramo (DECIMAL(10,2))
+    calc.MontoTramo75,
+    calc.MontoTramo100,
+
+    -- Total
+CASE
+    WHEN m.HoraLlegada IS NULL AND m.HoraSalida IS NULL
+        THEN 85
+
+    WHEN m.HoraLlegada IS NULL OR m.HoraSalida IS NULL
+        THEN 85  -- o 0, según tu negocio
+
+    ELSE (calc.MontoTramo75 + calc.MontoTramo100)
+END AS MontoUSD,
+
+    -- HoraSolucion: suma de ambos tiempos en HH:MM
+    calc.HoraSolucion
+
+FROM Mantenimiento m
+LEFT JOIN Feriados f ON f.Fecha = m.Fecha
+CROSS APPLY
+(
+    /* Calculos intermedios en minutos (enteros) y luego formateo a HH:MM */
+    SELECT
+        -- TipoDia
+        TipoDia =
+            CASE
+                WHEN f.Fecha IS NOT NULL THEN 'Feriado'
+                WHEN DATENAME(WEEKDAY, m.Fecha) = 'Sunday' THEN 'Domingo'
+                WHEN DATENAME(WEEKDAY, m.Fecha) = 'Saturday' THEN 'Sabado'
+                ELSE 'Laboral'
+            END,
+
+        ---------------------------------------------------------------------
+        -- Minutos en Tramo75 (intersección entre [HoraLlegada,HoraSalida] y [18:00,20:00])
+        ---------------------------------------------------------------------
+        Minutos75 =
+            CASE
+                WHEN f.Fecha IS NOT NULL OR DATENAME(WEEKDAY, m.Fecha) = 'Sunday' THEN 0
+                WHEN DATENAME(WEEKDAY, m.Fecha) = 'Saturday' THEN 0
+                ELSE 
+                    CASE 
+                        WHEN DATEDIFF(MINUTE,
+                            CASE WHEN m.HoraLlegada > '18:00' THEN m.HoraLlegada ELSE '18:00' END,
+                            CASE WHEN m.HoraSalida < '20:00' THEN m.HoraSalida ELSE '20:00' END
+                        ) > 0
+                        THEN DATEDIFF(MINUTE,
+                            CASE WHEN m.HoraLlegada > '18:00' THEN m.HoraLlegada ELSE '18:00' END,
+                            CASE WHEN m.HoraSalida < '20:00' THEN m.HoraSalida ELSE '20:00' END
+                        )
+                        ELSE 0
+                    END
+            END,
+
+        ---------------------------------------------------------------------
+        -- Minutos en Tramo100:
+        --  - Si Feriado o Domingo => todo el tiempo
+        --  - Si Sábado => según reglas (antes 09:00 y después de 12:00)
+        --  - Si L-V => antes 09:00 y después 20:00
+        ---------------------------------------------------------------------
+        Minutos100 =
+            CASE
+                WHEN f.Fecha IS NOT NULL OR DATENAME(WEEKDAY, m.Fecha) = 'Sunday'
+                    THEN CASE WHEN DATEDIFF(MINUTE, m.HoraLlegada, m.HoraSalida) > 0 THEN DATEDIFF(MINUTE, m.HoraLlegada, m.HoraSalida) ELSE 0 END
+
+                WHEN DATENAME(WEEKDAY, m.Fecha) = 'Saturday'
+                    THEN
+                        CASE
+                            WHEN m.HoraSalida <= '09:00' THEN CASE WHEN DATEDIFF(MINUTE, m.HoraLlegada, m.HoraSalida) > 0 THEN DATEDIFF(MINUTE, m.HoraLlegada, m.HoraSalida) ELSE 0 END
+                            WHEN m.HoraLlegada < '09:00' AND m.HoraSalida > '09:00' THEN CASE WHEN DATEDIFF(MINUTE, m.HoraLlegada, '09:00') > 0 THEN DATEDIFF(MINUTE, m.HoraLlegada, '09:00') ELSE 0 END
+                            WHEN m.HoraLlegada >= '09:00' AND m.HoraSalida <= '12:00' THEN 0
+                            WHEN m.HoraLlegada < '12:00' AND m.HoraSalida > '12:00' THEN CASE WHEN DATEDIFF(MINUTE, '12:00', m.HoraSalida) > 0 THEN DATEDIFF(MINUTE, '12:00', m.HoraSalida) ELSE 0 END
+                            WHEN m.HoraLlegada >= '12:00' THEN CASE WHEN DATEDIFF(MINUTE, m.HoraLlegada, m.HoraSalida) > 0 THEN DATEDIFF(MINUTE, m.HoraLlegada, m.HoraSalida) ELSE 0 END
+                            ELSE 0
+                        END
+
+                ELSE -- Lunes a Viernes
+                    (
+                        /* antes de 09:00 */
+                        CASE WHEN m.HoraLlegada < '09:00'
+                             THEN CASE WHEN DATEDIFF(MINUTE, m.HoraLlegada, CASE WHEN m.HoraSalida < '09:00' THEN m.HoraSalida ELSE '09:00' END) > 0
+                                       THEN DATEDIFF(MINUTE, m.HoraLlegada, CASE WHEN m.HoraSalida < '09:00' THEN m.HoraSalida ELSE '09:00' END)
+                                       ELSE 0 END
+                             ELSE 0 END
+                        +
+                        /* despues de 20:00 */
+                        CASE WHEN m.HoraSalida > '20:00'
+                             THEN CASE WHEN DATEDIFF(MINUTE,
+                                  CASE WHEN m.HoraLlegada > '20:00' THEN m.HoraLlegada ELSE '20:00' END,
+                                  m.HoraSalida
+                                  ) > 0 THEN DATEDIFF(MINUTE,
+                                  CASE WHEN m.HoraLlegada > '20:00' THEN m.HoraLlegada ELSE '20:00' END,
+                                  m.HoraSalida) ELSE 0 END
+                             ELSE 0 END
+                    )
+            END
+
+) AS calcInt
+CROSS APPLY
+(
+    /* Formateos: convertir minutos a HH:MM (CHAR(5)), y calcular montos */
+    SELECT
+        -- reutilizo el tipo de dia
+        TipoDia = calcInt.TipoDia,
+
+        -- TiempoTramo75 en HH:MM
+        TiempoTramo75 =
+            RIGHT('00' + CAST((calcInt.Minutos75 / 60) AS VARCHAR(10)), 2) + ':' +
+            RIGHT('00' + CAST((calcInt.Minutos75 % 60) AS VARCHAR(10)), 2),
+
+        -- TiempoTramo100 en HH:MM
+        TiempoTramo100 =
+            RIGHT('00' + CAST((calcInt.Minutos100 / 60) AS VARCHAR(10)), 2) + ':' +
+            RIGHT('00' + CAST((calcInt.Minutos100 % 60) AS VARCHAR(10)), 2),
+
+        -- MontoTramo75 (decimal)
+        MontoTramo75 = CAST(
+            (CASE WHEN calcInt.Minutos75 > 0 THEN calcInt.Minutos75 / 60.0 * 75 ELSE 0 END)
+            AS DECIMAL(10,2)
+        ),
+
+        -- MontoTramo100 (decimal)
+        MontoTramo100 = CAST(
+            (
+                CASE 
+                    WHEN calcInt.Minutos100 > 0 
+                         THEN calcInt.Minutos100 / 60.0 * 100
+                    ELSE 0 
+                END
+            ) AS DECIMAL(10,2)
+        ),
+
+        -- HoraSolucion = suma de minutos75 + minutos100 formateado HH:MM
+        HoraSolucion =
+            RIGHT('00' + CAST(((calcInt.Minutos75 + calcInt.Minutos100) / 60) AS VARCHAR(10)), 2) + ':' +
+            RIGHT('00' + CAST(((calcInt.Minutos75 + calcInt.Minutos100) % 60) AS VARCHAR(10)), 2)
+
+) AS calc
+WHERE
+    (
+        CASE 
+            WHEN f.Fecha IS NOT NULL THEN 1
+            WHEN DATENAME(WEEKDAY, m.Fecha) = 'Sunday' THEN 1
+            WHEN DATENAME(WEEKDAY, m.Fecha) = 'Saturday' AND (m.HoraSalida <= '09:00' OR m.HoraLlegada < '09:00' OR m.HoraSalida > '12:00') THEN 1
+            WHEN DATENAME(WEEKDAY, m.Fecha) NOT IN ('Saturday','Sunday') AND (m.HoraLlegada < '09:00' OR m.HoraSalida > '18:00') THEN 1
+            ELSE 0
+        END
+    ) = 1
+--AND m.Reporte IN (
+--000003)
+AND m.Tipo <> 'P';
+
+VIEW|dbo|FacturaReglaCosto|
+CREATE VIEW [dbo].[FacturaReglaCosto] AS
+SELECT
+    m.Fecha,
+    m.Reporte,
+    m.HoraLlegada,
+    m.HoraSalida,
+    m.Maquina,
+    d.TipoDia,
+    r.Descripcion ,
+
+    -- ===== TIEMPO TRAMO 75 =====
+    RIGHT('00' + CAST(SUM(CASE WHEN r.Costo = 75 THEN x.Minutos ELSE 0 END) / 60 AS VARCHAR), 2)
+    + ':' +
+    RIGHT('00' + CAST(SUM(CASE WHEN r.Costo = 75 THEN x.Minutos ELSE 0 END) % 60 AS VARCHAR), 2)
+    AS TiempoTramo75,
+
+    -- ===== TIEMPO TRAMO 100 =====
+    RIGHT('00' + CAST(SUM(CASE WHEN r.Costo = 100 THEN x.Minutos ELSE 0 END) / 60 AS VARCHAR), 2)
+    + ':' +
+    RIGHT('00' + CAST(SUM(CASE WHEN r.Costo = 100 THEN x.Minutos ELSE 0 END) % 60 AS VARCHAR), 2)
+    AS TiempoTramo100,
+
+    -- ===== MONTO TRAMO 75 =====
+    CAST(SUM(CASE WHEN r.Costo = 75 THEN x.Monto ELSE 0 END) AS DECIMAL(10,2))
+    AS MontoTramo75,
+
+    -- ===== MONTO TRAMO 100 =====
+    CAST(SUM(CASE WHEN r.Costo = 100 THEN x.Monto ELSE 0 END) AS DECIMAL(10,2))
+    AS MontoTramo100,
+
+    -- ===== MONTO TOTAL =====
+    CAST(SUM(x.Monto) AS DECIMAL(10,2)) AS MontoUSD,
+
+    -- ===== HORA SOLUCIÓN TOTAL =====
+    RIGHT('00' + CAST(SUM(x.Minutos) / 60 AS VARCHAR), 2)
+    + ':' +
+    RIGHT('00' + CAST(SUM(x.Minutos) % 60 AS VARCHAR), 2)
+    AS HoraSolucion
+
+FROM Mantenimiento m
+LEFT JOIN Feriados f ON f.Fecha = m.Fecha
+
+-- Determinar tipo de día y standby
+CROSS APPLY (
+    SELECT
+        TipoDia =
+            CASE
+                WHEN f.Fecha IS NOT NULL THEN 'Feriado'
+                WHEN UPPER(m.Dia) = 'DOMINGO' THEN 'Domingo'
+                WHEN UPPER(m.Dia) IN ('SABADO', 'SÁBADO') THEN 'Sabado'
+                ELSE 'Semana'
+            END,
+        EsStandBy =
+            CASE
+                WHEN m.HoraLlegada IS NULL AND m.HoraSalida IS NULL THEN 1
+                ELSE 0
+            END
+) d
+
+-- Relación directa con ReglaCosto
+JOIN ReglaCosto r
+    ON r.TipoDia = d.TipoDia
+    AND r.EsStandBy = d.EsStandBy
+    AND (
+        r.EsStandBy = 1
+        OR (
+            m.HoraLlegada < r.HoraFin
+            AND m.HoraSalida > r.HoraInicio
+        )
+    )
+
+-- Minutos y monto por regla
+CROSS APPLY (
+    SELECT
+        Minutos =
+            CASE
+                WHEN r.EsStandBy = 1 THEN 0
+                ELSE
+                    CASE
+                        WHEN DATEDIFF(
+                            MINUTE,
+                            CASE WHEN m.HoraLlegada > r.HoraInicio THEN m.HoraLlegada ELSE r.HoraInicio END,
+                            CASE WHEN m.HoraSalida < r.HoraFin THEN m.HoraSalida ELSE r.HoraFin END
+                        ) > 0
+                        THEN DATEDIFF(
+                            MINUTE,
+                            CASE WHEN m.HoraLlegada > r.HoraInicio THEN m.HoraLlegada ELSE r.HoraInicio END,
+                            CASE WHEN m.HoraSalida < r.HoraFin THEN m.HoraSalida ELSE r.HoraFin END
+                        )
+                        ELSE 0
+                    END
+            END,
+        Monto =
+            CASE
+                WHEN r.EsStandBy = 1 THEN r.Costo
+                ELSE
+                    (
+                        DATEDIFF(
+                            MINUTE,
+                            CASE WHEN m.HoraLlegada > r.HoraInicio THEN m.HoraLlegada ELSE r.HoraInicio END,
+                            CASE WHEN m.HoraSalida < r.HoraFin THEN m.HoraSalida ELSE r.HoraFin END
+                        ) / 60.0
+                    ) * r.Costo
+            END
+) x
+
+WHERE m.Tipo <> 'P' AND r.Descripcion is not null --and reporte= '39229'
+AND
+(
+    d.TipoDia = 'Feriado'
+    OR d.TipoDia = 'Domingo'
+    OR (m.HoraLlegada IS NULL AND m.HoraSalida IS NULL)
+    OR (
+        d.TipoDia = 'Sabado'
+        AND (m.HoraLlegada < '09:00' OR m.HoraSalida > '12:00')
+    )
+    OR (
+        d.TipoDia = 'Semana'
+        AND (m.HoraLlegada < '09:00' OR m.HoraSalida > '18:00')
+    )
+)
+
+
+GROUP BY
+    m.Fecha,
+    m.Reporte,
+    m.HoraLlegada,
+    m.HoraSalida,
+    m.Maquina,
+    d.TipoDia,
+    r.Descripcion
+--ORDER BY m.Fecha;
+
+VIEW|dbo|VistaResumenMantenimiento|CREATE VIEW VistaResumenMantenimiento AS
+WITH Base AS (
+    SELECT 
+        m.Maquina,
+        p.Codigo,
+        
+        -- Obtener el primer nombre de la pieza para cada combinación de Maquina y Codigo antes de PIVOT
+        FIRST_VALUE(p.Pieza) OVER (PARTITION BY m.Maquina, p.Codigo ORDER BY p.Pieza) AS PrimerPieza,
+
+        DATENAME(MONTH, m.Fecha) AS Mes,
+        SUM(p.Cantidad) AS Cantidad
+    FROM Mantenimiento m
+    INNER JOIN Pieza p 
+        ON p.IdMantenimiento = m.Id
+    WHERE 
+        m.Fecha >= '2025-01-01'
+        AND m.Fecha <  '2026-01-01'
+        AND m.Tipo IN ('CORRECTIVO','OTROS')
+    GROUP BY 
+        m.Maquina, p.Codigo, p.Pieza, DATENAME(MONTH, m.Fecha)
+)
+
+-- Aplicamos el PIVOT en la subconsulta Base
+, Pivoted AS (
+    SELECT 
+        Maquina,
+        Codigo,
+        PrimerPieza,
+        ISNULL([enero], 0) AS Enero,
+        ISNULL([febrero], 0) AS Febrero,
+        ISNULL([marzo], 0) AS Marzo,
+        ISNULL([abril], 0) AS Abril,
+        ISNULL([mayo], 0) AS Mayo,
+        ISNULL([junio], 0) AS Junio,
+        ISNULL([julio], 0) AS Julio,
+        ISNULL([agosto], 0) AS Agosto,
+        ISNULL([septiembre], 0) AS Septiembre,
+        ISNULL([octubre], 0) AS Octubre,
+        ISNULL([noviembre], 0) AS Noviembre,
+        ISNULL([diciembre], 0) AS Diciembre
+    FROM 
+    Base
+    PIVOT (
+        SUM(Cantidad)
+        FOR Mes IN (
+            [enero], [febrero], [marzo], [abril], [mayo], [junio],
+            [julio], [agosto], [septiembre], [octubre], [noviembre], [diciembre]
+        )
+    ) p
+)
+
+-- Subconsulta que calcula el ROW_NUMBER()
+, BaseConRowNum AS (
+    SELECT 
+        p.Maquina,
+        p.Codigo,
+        p.PrimerPieza,  -- Primer nombre de la pieza
+        ROW_NUMBER() OVER (PARTITION BY p.Maquina, p.Codigo ORDER BY p.Codigo) AS RowNum,
+        p.Enero, p.Febrero, p.Marzo, p.Abril, p.Mayo, p.Junio, p.Julio, p.Agosto, p.Septiembre, p.Octubre, p.Noviembre, p.Diciembre
+    FROM Pivoted p
+)
+
+-- Subconsulta final para calcular el CONTEO y la SUMA
+, BaseConConteoSuma AS (
+    SELECT 
+        b.Maquina,
+        b.Codigo,
+        b.PrimerPieza,
+        -- Sumar las cantidades por mes para obtener el recuento correcto
+        SUM(CASE WHEN b.Enero > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Febrero > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Marzo > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Abril > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Mayo > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Junio > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Julio > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Agosto > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Septiembre > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Octubre > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Noviembre > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Diciembre > 0 THEN 1 ELSE 0 END) AS Cuenta,
+        -- Suma total de las cantidades por mes
+        SUM(b.Enero + b.Febrero + b.Marzo + b.Abril + b.Mayo + b.Junio + b.Julio + b.Agosto + b.Septiembre + b.Octubre + b.Noviembre + b.Diciembre) AS SumaTotal
+    FROM BaseConRowNum b
+    GROUP BY b.Maquina, b.Codigo, b.PrimerPieza
+)
+
+-- Consulta final que selecciona la información
+SELECT 
+    b.Maquina,
+    b.Codigo,
+    b.PrimerPieza,  -- Mostramos el primer nombre de la pieza
+    b.Enero, b.Febrero, b.Marzo, b.Abril, b.Mayo, b.Junio, b.Julio, b.Agosto, b.Septiembre, b.Octubre, b.Noviembre, b.Diciembre,
+    c.Cuenta,
+    c.SumaTotal,
+    DENSE_RANK() OVER (PARTITION BY b.Maquina ORDER BY c.SumaTotal DESC) AS Ranking
+FROM BaseConRowNum b
+JOIN BaseConConteoSuma c ON b.Maquina = c.Maquina AND b.Codigo = c.Codigo
+WHERE 
+    (b.Enero + b.Febrero + b.Marzo + b.Abril + b.Mayo + b.Junio + b.Julio + b.Agosto + b.Septiembre + b.Octubre + b.Noviembre + b.Diciembre) > 0
+/*ORDER BY 
+    b.Maquina,
+    Ranking,
+    SumaTotal DESC;*/
+
+VIEW|dbo|VistaResumenMantenimientoP|CREATE VIEW VistaResumenMantenimientoP AS
+WITH Base AS (
+    SELECT 
+        m.Maquina,
+        p.Codigo,
+        
+        -- Obtener el primer nombre de la pieza para cada combinación de Maquina y Codigo antes de PIVOT
+        FIRST_VALUE(p.Pieza) OVER (PARTITION BY m.Maquina, p.Codigo ORDER BY p.Pieza) AS PrimerPieza,
+
+        DATENAME(MONTH, m.Fecha) AS Mes,
+        SUM(p.Cantidad) AS Cantidad
+    FROM Mantenimiento m
+    INNER JOIN Pieza p 
+        ON p.IdMantenimiento = m.Id
+    WHERE 
+        m.Fecha >= '2025-01-01'
+        AND m.Fecha <  '2026-01-01'
+        AND m.Tipo IN ('PREVENTIVO')
+    GROUP BY 
+        m.Maquina, p.Codigo, p.Pieza, DATENAME(MONTH, m.Fecha)
+)
+
+-- Aplicamos el PIVOT en la subconsulta Base
+, Pivoted AS (
+    SELECT 
+        Maquina,
+        Codigo,
+        PrimerPieza,
+        ISNULL([enero], 0) AS Enero,
+        ISNULL([febrero], 0) AS Febrero,
+        ISNULL([marzo], 0) AS Marzo,
+        ISNULL([abril], 0) AS Abril,
+        ISNULL([mayo], 0) AS Mayo,
+        ISNULL([junio], 0) AS Junio,
+        ISNULL([julio], 0) AS Julio,
+        ISNULL([agosto], 0) AS Agosto,
+        ISNULL([septiembre], 0) AS Septiembre,
+        ISNULL([octubre], 0) AS Octubre,
+        ISNULL([noviembre], 0) AS Noviembre,
+        ISNULL([diciembre], 0) AS Diciembre
+    FROM 
+    Base
+    PIVOT (
+        SUM(Cantidad)
+        FOR Mes IN (
+            [enero], [febrero], [marzo], [abril], [mayo], [junio],
+            [julio], [agosto], [septiembre], [octubre], [noviembre], [diciembre]
+        )
+    ) p
+)
+
+-- Subconsulta que calcula el ROW_NUMBER()
+, BaseConRowNum AS (
+    SELECT 
+        p.Maquina,
+        p.Codigo,
+        p.PrimerPieza,  -- Primer nombre de la pieza
+        ROW_NUMBER() OVER (PARTITION BY p.Maquina, p.Codigo ORDER BY p.Codigo) AS RowNum,
+        p.Enero, p.Febrero, p.Marzo, p.Abril, p.Mayo, p.Junio, p.Julio, p.Agosto, p.Septiembre, p.Octubre, p.Noviembre, p.Diciembre
+    FROM Pivoted p
+)
+
+-- Subconsulta final para calcular el CONTEO y la SUMA
+, BaseConConteoSuma AS (
+    SELECT 
+        b.Maquina,
+        b.Codigo,
+        b.PrimerPieza,
+        -- Sumar las cantidades por mes para obtener el recuento correcto
+        SUM(CASE WHEN b.Enero > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Febrero > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Marzo > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Abril > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Mayo > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Junio > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Julio > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Agosto > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Septiembre > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Octubre > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Noviembre > 0 THEN 1 ELSE 0 END +
+            CASE WHEN b.Diciembre > 0 THEN 1 ELSE 0 END) AS Cuenta,
+        -- Suma total de las cantidades por mes
+        SUM(b.Enero + b.Febrero + b.Marzo + b.Abril + b.Mayo + b.Junio + b.Julio + b.Agosto + b.Septiembre + b.Octubre + b.Noviembre + b.Diciembre) AS SumaTotal
+    FROM BaseConRowNum b
+    GROUP BY b.Maquina, b.Codigo, b.PrimerPieza
+)
+
+-- Consulta final que selecciona la información
+SELECT 
+    b.Maquina,
+    b.Codigo,
+    b.PrimerPieza,  -- Mostramos el primer nombre de la pieza
+    b.Enero, b.Febrero, b.Marzo, b.Abril, b.Mayo, b.Junio, b.Julio, b.Agosto, b.Septiembre, b.Octubre, b.Noviembre, b.Diciembre,
+    c.Cuenta,
+    c.SumaTotal,
+    DENSE_RANK() OVER (PARTITION BY b.Maquina ORDER BY c.SumaTotal DESC) AS Ranking
+FROM BaseConRowNum b
+JOIN BaseConConteoSuma c ON b.Maquina = c.Maquina AND b.Codigo = c.Codigo
+WHERE 
+    (b.Enero + b.Febrero + b.Marzo + b.Abril + b.Mayo + b.Junio + b.Julio + b.Agosto + b.Septiembre + b.Octubre + b.Noviembre + b.Diciembre) > 0
+/*ORDER BY 
+    b.Maquina,
+    Ranking,
+    SumaTotal DESC;*/
+
+VIEW|dbo|vw_ControlVidaUtilPiezas|/* ============================================================
+   RESUMEN SOLO PARA UNA PIEZA Y MÁQUINA ESPECÍFICA
+   PIEZA: 509148-002
+   MÁQUINA: DC1
+   ============================================================ */
+/* ============================================================
+   CREAR VISTA: vw_ControlVidaUtilPiezas
+   ============================================================ */
+CREATE VIEW vw_ControlVidaUtilPiezas
+AS
+
+WITH DatosBase AS (
+    SELECT 
+        m.Reporte,
+        LTRIM(RTRIM(p.Codigo)) AS Codigo,
+        m.Maquina,
+        m.Fecha,
+
+        TRY_CAST(REPLACE(m.ContadorInicial, ',', '') AS BIGINT) AS ContadorInicial,
+        TRY_CAST(REPLACE(m.ContadorFinal, ',', '') AS BIGINT) AS ContadorFinal
+
+    FROM Mantenimiento m
+    INNER JOIN Pieza p 
+        ON m.Reporte = p.Reporte
+
+    WHERE 
+        TRY_CAST(REPLACE(m.ContadorInicial, ',', '') AS BIGINT) IS NOT NULL
+        AND TRY_CAST(REPLACE(m.ContadorFinal, ',', '') AS BIGINT) IS NOT NULL
+        AND TRY_CAST(REPLACE(m.ContadorFinal, ',', '') AS BIGINT) >
+            TRY_CAST(REPLACE(m.ContadorInicial, ',', '') AS BIGINT)
+                AND LTRIM(RTRIM(p.Codigo)) NOT IN (
+            'Win10',
+            'Tarjetas',
+            'NO REGISTRO',
+            'Ninguno',
+            'Ninguna',
+            'general',
+            '750 GOLD',
+            '-'
+        )
+        --AND LTRIM(RTRIM(p.Codigo)) = '509148-002'
+        --AND m.Maquina = 'DC1'
+),
+
+/* ============================================================ */
+Ordenado AS (
+    SELECT *,
+        LAG(ContadorFinal) OVER(
+            PARTITION BY Codigo, Maquina
+            ORDER BY Fecha
+        ) AS ContadorAnterior,
+
+        LAG(Fecha) OVER(
+            PARTITION BY Codigo, Maquina
+            ORDER BY Fecha
+        ) AS FechaAnterior
+    FROM DatosBase
+),
+
+/* ============================================================ */
+Datos AS (
+    SELECT *,
+        ContadorFinal - ContadorAnterior AS Produccion,
+        DATEDIFF(DAY, FechaAnterior, Fecha) AS DiferenciaDias
+    FROM Ordenado
+    WHERE ContadorAnterior IS NOT NULL
+),
+
+/* ============================================================ */
+Cuartiles AS (
+    SELECT DISTINCT
+        Codigo,
+        Maquina,
+
+        PERCENTILE_CONT(0.25)
+        WITHIN GROUP (ORDER BY Produccion)
+        OVER(PARTITION BY Codigo, Maquina) AS Q1,
+
+        PERCENTILE_CONT(0.75)
+        WITHIN GROUP (ORDER BY Produccion)
+        OVER(PARTITION BY Codigo, Maquina) AS Q3
+    FROM Datos
+),
+
+/* ============================================================ */
+Clasificacion AS (
+    SELECT
+        d.*,
+        q.Q1,
+        q.Q3,
+
+        CASE
+            WHEN d.Produccion < q.Q1 THEN NULL
+            WHEN d.Produccion > (q.Q3 + 1.5*(q.Q3-q.Q1)) THEN NULL
+            ELSE d.Produccion
+        END AS ProduccionValida
+
+    FROM Datos d
+    INNER JOIN Cuartiles q
+        ON d.Codigo = q.Codigo
+       AND d.Maquina = q.Maquina
+),
+
+/* ============================================================ */
+Resumen AS (
+    SELECT DISTINCT
+        Codigo,
+        Maquina,
+                COUNT(ProduccionValida)
+            OVER(PARTITION BY Codigo, Maquina) AS CantidadCambios,
+        AVG(CAST(ProduccionValida AS FLOAT))
+            OVER(PARTITION BY Codigo, Maquina) AS VidaUtil,
+
+        STDEVP(CAST(ProduccionValida AS FLOAT))
+            OVER(PARTITION BY Codigo, Maquina) AS Desviacion,
+
+        AVG(CAST(DiferenciaDias AS FLOAT))
+            OVER(PARTITION BY Codigo, Maquina) AS PromedioDias,
+        AVG(CAST(ProduccionValida AS FLOAT))
+            OVER(PARTITION BY Codigo, Maquina) * 0.8 AS VidaUtilPreventiva,
+        (
+            STDEVP(CAST(ProduccionValida AS FLOAT))
+                OVER(PARTITION BY Codigo, Maquina)
+        ) 
+        /
+        NULLIF(
+            (
+                AVG(CAST(ProduccionValida AS FLOAT))
+                    OVER(PARTITION BY Codigo, Maquina) * 0.8
+            ),
+            0
+        ) AS Ratio
+    FROM Clasificacion
+),
+
+/* ============================================================ */
+UltimoCambio AS (
+    SELECT *
+    FROM (
+        SELECT *,
+            ROW_NUMBER() OVER(
+                PARTITION BY Codigo, Maquina
+                ORDER BY Fecha DESC
+            ) AS rn
+        FROM Clasificacion
+    ) x
+    WHERE rn = 1
+)
+
+/* ============================================================
+   RESULTADO FINAL
+   ============================================================ */
+SELECT
+    u.Maquina,
+    u.Codigo,
+
+    u.ContadorFinal AS UltimoContador,
+
+    /* 🔥 VIDA ÚTIL PREVENTIVA */
+    CAST(r.VidaUtil * 0.8 AS INT) AS VidaUtil,
+
+    /* 🔥 USO ACTUAL */
+    u.Produccion AS ProduccionUsada,
+
+    /* 🔥 % USO REAL */
+    CAST(
+        (u.Produccion * 1.0) /
+        NULLIF((r.VidaUtil * 0.8),0)
+    AS DECIMAL(10,2)) AS [% Uso],
+    /* 🔥 RATIO */
+    CAST(
+        r.Desviacion /
+        NULLIF((r.VidaUtil * 0.8),0)
+    AS DECIMAL(10,4)) AS Ratio,
+
+    /* 🔥 ÚLTIMO CAMBIO */
+    u.Fecha AS UltimoCambio,
+
+    /* 🔥 FECHA DEBIÓ CAMBIARSE */
+    CASE
+
+        /* SI YA VENCIÓ:
+           Último cambio + promedio real de ese producto */
+        WHEN u.Produccion >= (r.VidaUtil * 0.8)
+            THEN DATEADD(
+                    DAY,
+                    CAST(r.PromedioDias AS INT),
+                    u.Fecha
+                 )
+
+        /* SI AÚN OPERATIVO:
+           Hoy + días restantes calculados */
+        ELSE DATEADD(
+                DAY,
+                CAST(
+                    ((r.VidaUtil * 0.8) - u.Produccion) /
+                    NULLIF(
+                        ((r.VidaUtil * 0.8) / NULLIF(r.PromedioDias,0)),
+                        0
+                    )
+                AS INT),
+                CAST(GETDATE() AS DATE)
+             )
+
+    END AS PrediccionFecha,
+
+    /* 🔥 PRÓXIMO CICLO */
+    CASE
+
+        /* SI YA VENCIÓ:
+           Fecha vencida + otro ciclo promedio del producto */
+        WHEN u.Produccion >= (r.VidaUtil * 0.8)
+            THEN DATEADD(
+                    DAY,
+                    CAST(r.PromedioDias AS INT) * 2,
+                    u.Fecha
+                 )
+
+        /* SI NO:
+           Predicción + promedio real */
+        ELSE DATEADD(
+                DAY,
+                CAST(r.PromedioDias AS INT),
+
+                DATEADD(
+                    DAY,
+                    CAST(
+                        ((r.VidaUtil * 0.8) - u.Produccion) /
+                        NULLIF(
+                            ((r.VidaUtil * 0.8) / NULLIF(r.PromedioDias,0)),
+                            0
+                        )
+                    AS INT),
+                    CAST(GETDATE() AS DATE)
+                )
+             )
+
+    END AS ProximoCambio,
+
+    /* 🔥 DESVIACIÓN */
+    /*CAST(r.Desviacion AS INT) AS Desviacion,*/
+
+    /* 🔥 ESTADO */
+CASE
+
+    WHEN r.CantidadCambios < 3
+        THEN 'SIN DATOS'
+
+    WHEN r.VidaUtil IS NULL OR r.VidaUtil <= 0
+        THEN 'SIN CÁLCULO'
+
+    /* >3 veces la vida útil */
+    WHEN (
+            (u.Produccion * 1.0) /
+            NULLIF((r.VidaUtil * 0.8),0)
+         ) > 3
+        THEN 'REVISAR DATOS'
+
+    /* 1.5x a 3x */
+    WHEN (
+            (u.Produccion * 1.0) /
+            NULLIF((r.VidaUtil * 0.8),0)
+         ) > 1.5
+        THEN 'URGENTE'
+
+    /* >=100% */
+    WHEN (
+            (u.Produccion * 1.0) /
+            NULLIF((r.VidaUtil * 0.8),0)
+         ) >= 1
+        THEN 'CAMBIO YA'
+
+    /* >=90% */
+    WHEN (
+            (u.Produccion * 1.0) /
+            NULLIF((r.VidaUtil * 0.8),0)
+         ) >= 0.9
+        THEN 'PRÓXIMO'
+
+    ELSE 'OPERATIVO'
+
+END AS Estado,
+CASE
+    WHEN Ratio < 0.10 THEN 'Muy estable'
+    WHEN Ratio < 0.15 THEN 'Bastante confiable'
+    WHEN Ratio < 0.25 THEN 'Variable moderado'
+    WHEN Ratio < 0.40 THEN 'Riesgo alto'
+    ELSE 'Muy inestable'
+END AS Confiabilidad
+
+FROM UltimoCambio u
+INNER JOIN Resumen r
+    ON u.Codigo = r.Codigo
+   AND u.Maquina = r.Maquina
+
+/* ============================================================
+   OPCIONAL:
+   Solo piezas con datos válidos
+   ============================================================ */
+WHERE 
+    r.VidaUtil IS NOT NULL
+    AND r.VidaUtil > 0
+    AND r.PromedioDias > 0
+    AND r.CantidadCambios >= 4
+
+VIEW|dbo|vw_CronogramaMantenimiento|
+CREATE VIEW [dbo].[vw_CronogramaMantenimiento]
+AS
+
+WITH Base AS
+(
+    SELECT
+        Maquina,
+        Codigo + ' - ' + Estado AS CodigoEstado
+    FROM ControlVidaUtilCache
+    WHERE 
+        Estado NOT IN ('OPERATIVO', 'SIN DATOS', 'SIN CÁLCULO','REVISAR DATOS')
+        AND PrediccionFecha IS NOT NULL
+),
+
+Agrupado AS
+(
+    SELECT
+        Maquina,
+        COUNT(*) AS CantidadPiezas,
+        STRING_AGG(CAST(CodigoEstado AS VARCHAR(MAX)), ', ') AS Piezas
+    FROM Base
+    GROUP BY Maquina
+),
+
+Ordenado AS
+(
+    SELECT
+        Maquina,
+        CantidadPiezas,
+        Piezas,
+        ROW_NUMBER() OVER(ORDER BY CantidadPiezas DESC, Maquina) AS rn
+    FROM Agrupado
+),
+
+FechaInicio AS
+(
+    SELECT
+        CASE 
+            WHEN CAST(GETDATE() AS TIME) >= '16:00'
+                THEN DATEADD(DAY,1,CAST(GETDATE() AS DATE))
+            ELSE CAST(GETDATE() AS DATE)
+        END AS FechaBase
+),
+
+Distribuido AS
+(
+    SELECT
+        DATEADD(DAY,(rn-1),(SELECT FechaBase FROM FechaInicio)) AS Fecha,
+        Maquina,
+        Piezas
+    FROM Ordenado
+),
+
+Ajustado AS
+(
+    SELECT
+        CASE 
+            WHEN DATENAME(WEEKDAY,Fecha) = 'Saturday' THEN DATEADD(DAY,2,Fecha)
+            WHEN DATENAME(WEEKDAY,Fecha) = 'Sunday' THEN DATEADD(DAY,1,Fecha)
+            ELSE Fecha
+        END AS Fecha,
+        Maquina,
+        Piezas
+    FROM Distribuido
+)
+
+SELECT *
+FROM
+(
+    SELECT Fecha, Maquina, Piezas
+    FROM Ajustado
+) src
+
+PIVOT
+(
+    MAX(Piezas)
+    FOR Maquina IN ([DC1],[DC2],[DC4],[DC5],[MC2],[MC3],[MC4])
+) p
+
+
+VIEW|dbo|vw_ForecastPiezas|CREATE VIEW vw_ForecastPiezas AS
+
+WITH UltimoUso AS (
+    SELECT
+        Maquina,
+        Codigo,
+        MAX(MONTH(Fecha)) AS UltimoMes
+    FROM Mantenimiento m
+    INNER JOIN Pieza p ON p.IdMantenimiento = m.Id
+    WHERE m.Fecha >= '2025-01-01' AND m.Fecha < '2026-01-01'  -- Filtrar solo 2025
+    GROUP BY Maquina, Codigo
+),
+Frecuencia AS (
+    SELECT
+        Maquina,
+        Codigo,
+        COUNT(DISTINCT MONTH(Fecha)) AS Cuenta
+    FROM Mantenimiento m
+    INNER JOIN Pieza p ON p.IdMantenimiento = m.Id
+    WHERE m.Fecha >= '2025-01-01' AND m.Fecha < '2026-01-01'  -- Filtrar solo 2025
+    GROUP BY Maquina, Codigo
+),
+FrecuenciaMaxima AS (
+    SELECT 
+        f.Maquina,
+        f.Codigo,
+        f.Cuenta,
+        u.UltimoMes,
+        ROW_NUMBER() OVER (PARTITION BY f.Maquina, f.Codigo ORDER BY f.Cuenta DESC) AS RowNum
+    FROM Frecuencia f
+    JOIN UltimoUso u ON f.Maquina = u.Maquina AND f.Codigo = u.Codigo
+)
+-- Seleccionamos solo la fila con el recuento máximo para cada pieza por máquina
+SELECT
+    f.Maquina,
+    f.Codigo,
+    f.Cuenta,
+    DATENAME(MONTH, DATEADD(MONTH, f.UltimoMes-1, '2025-01-01')) AS UltimoMes,
+    DATENAME(MONTH, DATEADD(MONTH, f.UltimoMes + (12 / f.Cuenta), '2025-01-01')) AS ProximoMes
+FROM FrecuenciaMaxima f
+WHERE f.RowNum = 1
+AND f.Cuenta >= 1
+AND f.Codigo != 'Ninguna'
+AND f.Codigo != '-'
+VIEW|dbo|vw_HistorialPiezas|CREATE VIEW vw_HistorialPiezas
+AS
+SELECT 
+    m.Fecha,
+    m.Maquina,
+    p.Codigo,
+    m.Tipo
+FROM Mantenimiento m
+INNER JOIN Pieza p 
+    ON m.Id = p.IdMantenimiento
+WHERE 
+p.Codigo IS NOT NULL
+AND p.Codigo <> ''
+AND p.Codigo NOT IN (
+    'Win10',
+    'Tarjetas',
+    'NO REGISTRO',
+    'Ninguno',
+    'Ninguna',
+    'general',
+    '750 GOLD',
+    '-'
+)
+VIEW|dbo|vw_MantenimientoPorHora|CREATE VIEW vw_MantenimientoPorHora
+AS
+SELECT 
+    DATEPART(HOUR, HoraLlegada) AS HoraNumero,
+    RIGHT('0' + CAST(DATEPART(HOUR, HoraLlegada) AS VARCHAR), 2) + ':00' AS Hora,
+    COUNT(*) AS Cantidad
+FROM Mantenimiento
+WHERE HoraLlegada IS NOT NULL
+  AND Tipo <> 'P'
+GROUP BY DATEPART(HOUR, HoraLlegada);
+
+VIEW|dbo|vw_PiezasPorMaquina|CREATE VIEW vw_PiezasPorMaquina
+AS
+SELECT 
+    m.Maquina,
+    COUNT(p.IdPieza) AS TotalPiezas
+FROM Mantenimiento m
+INNER JOIN Pieza p 
+    ON m.Id = p.IdMantenimiento
+WHERE 
+p.Codigo IS NOT NULL
+AND p.Codigo <> ''
+AND p.Codigo NOT IN (
+    'Win10',
+    'Tarjetas',
+    'NO REGISTRO',
+    'Ninguno',
+    'Ninguna',
+    'general',
+    '750 GOLD',
+    '-'
+)
+GROUP BY m.Maquina
+VIEW|dbo|vw_PrediccionPiezas|CREATE VIEW [dbo].[vw_PrediccionPiezas]
+AS
+SELECT
+    u.Maquina,
+    u.Codigo,
+    v.VidaUtilPromedio,
+    u.UltimoCambio,
+
+    -- FECHA PREDICCION
+    DATEADD(DAY,v.VidaUtilPromedio,u.UltimoCambio) AS Prediccion,
+
+    -- DIAS DE ATRASO
+    CASE 
+        WHEN DATEADD(DAY,v.VidaUtilPromedio,u.UltimoCambio) < GETDATE()
+        THEN DATEDIFF(
+            DAY,
+            DATEADD(DAY,v.VidaUtilPromedio,u.UltimoCambio),
+            GETDATE()
+        )
+        ELSE 0
+    END AS DiasAtraso,
+
+    -- ESTADO
+    CASE
+
+        -- YA DEBIO CAMBIARSE
+        WHEN DATEADD(DAY,v.VidaUtilPromedio,u.UltimoCambio) < GETDATE()
+            THEN 'CAMBIO URGENTE'
+
+        -- CERCA DE VENCER
+        WHEN GETDATE() >= DATEADD(DAY,v.VidaUtilPromedio*0.8,u.UltimoCambio)
+            THEN 'CAMBIAR EN PROXIMO PREVENTIVO'
+
+        -- TODO OK
+        ELSE 'OPERATIVO'
+
+    END AS Recomendacion
+
+FROM
+(
+    SELECT
+        m.Maquina,
+        p.Codigo,
+        MAX(m.Fecha) AS UltimoCambio
+    FROM Mantenimiento m
+    INNER JOIN Pieza p
+        ON m.Id = p.IdMantenimiento
+    WHERE 
+        p.Codigo IS NOT NULL
+        AND p.Codigo <> ''
+        AND p.Codigo NOT IN (
+            'Win10',
+            'Tarjetas',
+            'NO REGISTRO',
+            'Ninguno',
+            'Ninguna',
+            'general',
+            '750 GOLD',
+            '-'
+        )
+    GROUP BY 
+        m.Maquina,
+        p.Codigo
+) u
+
+INNER JOIN
+(
+    SELECT
+        Codigo,
+        AVG(DiasEntreCambios) AS VidaUtilPromedio
+    FROM
+    (
+        SELECT
+            p.Codigo,
+            DATEDIFF(
+                DAY,
+                LAG(m.Fecha) OVER (
+                    PARTITION BY m.Maquina, p.Codigo
+                    ORDER BY m.Fecha
+                ),
+                m.Fecha
+            ) AS DiasEntreCambios
+        FROM Mantenimiento m
+        INNER JOIN Pieza p
+            ON m.Id = p.IdMantenimiento
+    ) x
+    WHERE DiasEntreCambios IS NOT NULL
+    GROUP BY Codigo
+) v
+ON u.Codigo = v.Codigo
+
+VIEW|dbo|vw_PrediccionPiezasProduccion|CREATE VIEW [dbo].[vw_PrediccionPiezasProduccion]
+AS
+SELECT
+    u.Maquina,
+    u.Codigo,
+    u.UltimoCambio,
+    u.UltimoContador,
+    v.VidaUtilProduccion,
+
+    -- PRODUCCION DESDE EL ULTIMO CAMBIO
+    (u.UltimoContador - u.ContadorInicialCambio) AS ProduccionUsada,
+CASE 
+    WHEN u.UltimoContador = 0 
+        OR v.VidaUtilProduccion IS NULL
+        OR (u.UltimoContador - u.ContadorInicialCambio) <= 0
+        OR DATEDIFF(DAY,u.UltimoCambio,GETDATE()) <= 0
+    THEN NULL
+
+    WHEN DATEADD(
+            DAY,
+            (v.VidaUtilProduccion - (u.UltimoContador - u.ContadorInicialCambio)) /
+            NULLIF(
+                (u.UltimoContador - u.ContadorInicialCambio) * 1.0 /
+                DATEDIFF(DAY,u.UltimoCambio,GETDATE()),
+            0),
+            GETDATE()
+        ) > DATEADD(YEAR,1,GETDATE())
+    THEN NULL
+
+    ELSE CAST(
+        DATEADD(
+            DAY,
+            (v.VidaUtilProduccion - (u.UltimoContador - u.ContadorInicialCambio)) /
+            NULLIF(
+                (u.UltimoContador - u.ContadorInicialCambio) * 1.0 /
+                DATEDIFF(DAY,u.UltimoCambio,GETDATE()),
+            0),
+            GETDATE()
+        )
+    AS DATE)
+
+END AS PrediccionFecha,
+
+    -- PORCENTAJE DE USO
+    ((u.UltimoContador - u.ContadorInicialCambio) * 1.0 / v.VidaUtilProduccion) AS PorcentajeUso,
+
+    -- ESTADO BASADO EN CONTADOR
+    CASE
+
+        WHEN u.UltimoContador = 0
+            THEN 'SIN DATOS'
+
+        WHEN ((u.UltimoContador - u.ContadorInicialCambio) * 100.0 / v.VidaUtilProduccion) >= 100
+            THEN 'CAMBIO URGENTE'
+
+        WHEN ((u.UltimoContador - u.ContadorInicialCambio) * 100.0 / v.VidaUtilProduccion) >= 80
+            THEN 'CAMBIAR EN PROXIMO PREVENTIVO'
+
+        ELSE 'OPERATIVO'
+
+    END AS EstadoProduccion,
+    -- NIVEL DE PREDICCION
+CASE
+
+    WHEN u.UltimoContador = 0 OR v.VidaUtilProduccion IS NULL
+        THEN 'BAJA: no hay contador o vida útil'
+
+    WHEN (u.UltimoContador - u.ContadorInicialCambio) < (v.VidaUtilProduccion * 0.2)
+        THEN 'MEDIA: hay pocos datos o poca producción'
+
+    ELSE 'ALTA: hay producción suficiente para confiar en la predicción'
+
+END AS NivelPrediccion
+
+FROM
+(
+    SELECT
+        t.Maquina,
+        t.Codigo,
+        t.Fecha AS UltimoCambio,
+        t.ContadorInicial AS ContadorInicialCambio,
+        t.ContadorFinal AS UltimoContador
+    FROM
+    (
+        SELECT
+            m.Maquina,
+            p.Codigo,
+            m.Fecha,
+
+            ISNULL(
+                TRY_CONVERT(BIGINT, REPLACE(REPLACE(REPLACE(m.ContadorInicial,',',''),'_',''),'-',''))
+            ,0) AS ContadorInicial,
+
+            ISNULL(
+                TRY_CONVERT(BIGINT, REPLACE(REPLACE(REPLACE(m.ContadorFinal,',',''),'_',''),'-',''))
+            ,0) AS ContadorFinal,
+
+            ROW_NUMBER() OVER(
+                PARTITION BY m.Maquina, p.Codigo
+                ORDER BY m.Fecha DESC
+            ) AS rn
+
+        FROM Mantenimiento m
+        INNER JOIN Pieza p
+        ON m.Id = p.IdMantenimiento
+
+        WHERE 
+        p.Codigo IS NOT NULL
+        AND p.Codigo <> ''
+        AND p.Codigo NOT IN (
+            'Win10','Tarjetas','NO REGISTRO','Ninguno','Ninguna','general','750 GOLD','-'
+        )
+    ) t
+    WHERE t.rn = 1
+) u
+
+INNER JOIN
+(
+    -- VIDA UTIL PROMEDIO POR PRODUCCION
+    SELECT
+        Codigo,
+        AVG(ProduccionEntreCambios) AS VidaUtilProduccion
+    FROM
+    (
+        SELECT
+            p.Codigo,
+        ISNULL(
+            TRY_CONVERT(BIGINT, REPLACE(REPLACE(REPLACE(m.ContadorFinal, ',', ''), '_', ''), '-', '')),
+        0)
+        -
+        ISNULL(
+            TRY_CONVERT(BIGINT, REPLACE(REPLACE(REPLACE(m.ContadorInicial, ',', ''), '_', ''), '-', '')),
+        0)
+        AS ProduccionEntreCambios
+        FROM Mantenimiento m
+        INNER JOIN Pieza p
+            ON m.Id = p.IdMantenimiento
+        WHERE 
+            ISNULL(
+                TRY_CONVERT(BIGINT, REPLACE(REPLACE(REPLACE(m.ContadorFinal, ',', ''), '_', ''), '-', '')),
+            0) > 0
+            AND
+            ISNULL(
+                TRY_CONVERT(BIGINT, REPLACE(REPLACE(REPLACE(m.ContadorInicial, ',', ''), '_', ''), '-', '')),
+            0) >= 0
+    ) x
+    WHERE ProduccionEntreCambios > 0
+    GROUP BY Codigo
+) v
+ON u.Codigo = v.Codigo
+--WHERE V.Codigo = '568550-043'
+VIEW|dbo|vw_ProyeccionPiezasPreventivo|/* ============================================================
+   MTBF + CUARTILES + TABLERO RESUMEN (VERSIÓN EXACTA EXCEL)
+   PIEZA: 509148-002 | MAQUINA: DC1
+   ============================================================ */
+
+CREATE VIEW vw_ProyeccionPiezasPreventivo
+AS
+
+WITH DatosBase AS (
+    SELECT 
+        m.Reporte,
+        LTRIM(RTRIM(p.Codigo)) AS Pieza,
+        m.Maquina,
+        m.Fecha,
+
+        TRY_CAST(REPLACE(m.ContadorInicial, ',', '') AS BIGINT) AS ContadorInicial,
+        TRY_CAST(REPLACE(m.ContadorFinal, ',', '') AS BIGINT) AS ContadorFinal
+
+    FROM Mantenimiento m
+    INNER JOIN Pieza p 
+        ON m.Reporte = p.Reporte
+
+    WHERE 
+        TRY_CAST(REPLACE(m.ContadorInicial, ',', '') AS BIGINT) IS NOT NULL
+        AND TRY_CAST(REPLACE(m.ContadorFinal, ',', '') AS BIGINT) IS NOT NULL
+        AND TRY_CAST(REPLACE(m.ContadorFinal, ',', '') AS BIGINT) >
+            TRY_CAST(REPLACE(m.ContadorInicial, ',', '') AS BIGINT)
+
+        AND NULLIF(LTRIM(RTRIM(p.Codigo)), '') IS NOT NULL
+        AND LTRIM(RTRIM(p.Codigo)) NOT IN (
+            'Win10','Tarjetas','NO REGISTRO','Ninguno',
+            'Ninguna','general','750 GOLD','-'
+        )
+),
+
+/* ============================================================
+   ORDEN
+   ============================================================ */
+Ordenado AS (
+    SELECT *,
+        LAG(ContadorFinal) OVER(
+            PARTITION BY Pieza, Maquina
+            ORDER BY Fecha
+        ) AS ContadorAnterior,
+        
+        LAG(Fecha) OVER(
+            PARTITION BY Pieza, Maquina
+            ORDER BY Fecha
+        ) AS FechaAnterior
+
+    FROM DatosBase
+),
+
+/* ============================================================
+   PRODUCCIÓN REAL
+   ============================================================ */
+Datos AS (
+    SELECT *,
+        ContadorFinal - ContadorAnterior AS Produccion,
+        DATEDIFF(DAY, FechaAnterior, Fecha) AS DiferenciaDias
+    FROM Ordenado
+    WHERE ContadorAnterior IS NOT NULL
+),
+
+/* ============================================================
+   CUARTILES INICIALES (TODOS)
+   ============================================================ */
+CuartilesIniciales AS (
+    SELECT DISTINCT
+        Pieza,
+        Maquina,
+
+        PERCENTILE_CONT(0.25) 
+        WITHIN GROUP (ORDER BY Produccion)
+        OVER(PARTITION BY Pieza, Maquina) AS Q1_Inicial,
+
+        PERCENTILE_CONT(0.75) 
+        WITHIN GROUP (ORDER BY Produccion)
+        OVER(PARTITION BY Pieza, Maquina) AS Q3_Inicial
+
+    FROM Datos
+),
+
+/* ============================================================
+   CLASIFICACIÓN TIPO EXCEL
+   ============================================================ */
+Clasificacion AS (
+    SELECT 
+        d.*,
+        q.Q1_Inicial,
+        q.Q3_Inicial,
+
+        CASE
+            WHEN d.Produccion < q.Q1_Inicial THEN 'Bajo'
+            WHEN d.Produccion > (q.Q3_Inicial + 1.5 * (q.Q3_Inicial - q.Q1_Inicial)) THEN 'Alto'
+            ELSE 'OK'
+        END AS Estado,
+
+        CASE
+            WHEN d.Produccion >= q.Q1_Inicial
+             AND d.Produccion <= (q.Q3_Inicial + 1.5 * (q.Q3_Inicial - q.Q1_Inicial))
+            THEN d.Produccion
+            ELSE NULL
+        END AS DatosValidos
+
+    FROM Datos d
+    INNER JOIN CuartilesIniciales q
+        ON d.Pieza = q.Pieza
+       AND d.Maquina = q.Maquina
+),
+
+/* ============================================================
+   CUARTILES REALES (SOLO OK)
+   ============================================================ */
+ResumenFinal AS (
+    SELECT *
+    FROM
+    (
+        SELECT DISTINCT
+            Pieza,
+            Maquina,
+
+            /* 🔥 CONTAR SOLO LOS OK */
+            COUNT(*) OVER(
+                PARTITION BY Pieza, Maquina
+            ) AS CantidadOK,
+
+            MIN(Q1_Inicial) OVER(
+                PARTITION BY Pieza, Maquina
+            ) AS Q1_Inicial,
+
+            MIN(Q3_Inicial) OVER(
+                PARTITION BY Pieza, Maquina
+            ) AS Q3_Inicial,
+
+            PERCENTILE_CONT(0.25)
+            WITHIN GROUP (ORDER BY DatosValidos)
+            OVER(
+                PARTITION BY Pieza, Maquina
+            ) AS Q1_Real,
+
+            PERCENTILE_CONT(0.75)
+            WITHIN GROUP (ORDER BY DatosValidos)
+            OVER(
+                PARTITION BY Pieza, Maquina
+            ) AS Q3_Real,
+
+            AVG(CAST(DatosValidos AS FLOAT))
+            OVER(
+                PARTITION BY Pieza, Maquina
+            ) AS MTBF_Real,
+
+            STDEVP(CAST(DatosValidos AS FLOAT))
+            OVER(
+                PARTITION BY Pieza, Maquina
+            ) AS Desviacion,
+
+            AVG(CAST(DiferenciaDias AS FLOAT))
+            OVER(
+                PARTITION BY Pieza, Maquina
+            ) AS PromedioDias
+
+        FROM Clasificacion
+        WHERE Estado = 'OK'
+
+    ) x
+
+    /* 🔥 SOLO PIEZAS CON MÁS DE 6 OK */
+    WHERE CantidadOK > 4
+)
+,
+/* ============================================================
+   ÚLTIMO CAMBIO
+   ============================================================ */
+UltimoRegistro AS (
+    SELECT *
+    FROM
+    (
+        SELECT
+            Pieza,
+            Maquina,
+            Fecha,
+            Produccion AS UsoActual,
+
+            ROW_NUMBER() OVER
+            (
+                PARTITION BY Pieza, Maquina
+                ORDER BY Fecha DESC
+            ) AS rn
+
+        FROM Clasificacion
+    ) x
+    WHERE rn = 1
+)
+
+SELECT 
+    c.Reporte,
+    c.Pieza,
+    c.Maquina,
+    c.Fecha,
+    c.ContadorAnterior,
+    c.ContadorFinal,
+    c.Produccion,
+    c.Estado,
+    c.DatosValidos,
+    c.DiferenciaDias,
+
+    CAST(r.Q1_Inicial AS INT) AS Q1_Inicial,
+    CAST(r.Q3_Inicial AS INT) AS Q3_Inicial,
+
+    CAST(r.Q1_Real AS INT) AS Q1_Real,
+    CAST(r.Q3_Real AS INT) AS Q3_Real,
+
+    CAST(r.MTBF_Real AS INT) AS MTBF_Real,
+    CAST(r.Desviacion AS INT) AS Desviacion,
+
+    CAST((r.Desviacion / NULLIF(r.MTBF_Real,0)) AS DECIMAL(10,4)) AS Ratio,
+
+    u.UsoActual,
+    CAST((r.MTBF_Real * 0.8) AS INT) AS CambioPreventivo,
+    CAST((r.MTBF_Real * 0.8) - u.UsoActual AS INT) AS VidaRestante,
+
+    CAST(r.PromedioDias AS INT) AS PromedioDias,
+
+    CAST((r.MTBF_Real / NULLIF(r.PromedioDias,0)) AS INT) AS ProduccionPorDia,
+
+    --CAST(
+    --    (r.MTBF_Real * 0.8) / NULLIF(r.PromedioDias,0)
+    --AS INT) AS ProduccionPorDia,
+
+    /* 🔥 DÍAS RESTANTES */
+    CAST(
+        ((r.MTBF_Real * 0.8) - u.UsoActual) /
+        NULLIF(
+            ((r.MTBF_Real) / NULLIF(r.PromedioDias,0)),
+            0
+        )
+    AS INT) AS DiasRestantes,
+
+    DATEADD(
+        DAY,
+        CAST(
+            ((r.MTBF_Real * 0.8) - u.UsoActual) /
+            NULLIF(
+                ((r.MTBF_Real * 0.8) / NULLIF(r.PromedioDias,0)),
+                0
+            )
+        AS INT),
+        CAST(GETDATE() AS DATE)
+    ) AS FechaEstimadaCambio,
+
+        CASE
+        WHEN DATEADD(
+                DAY,
+                CAST(
+                    ((r.MTBF_Real * 0.8) - u.UsoActual) /
+                    NULLIF(
+                        ((r.MTBF_Real * 0.8) / NULLIF(r.PromedioDias,0)),
+                        0
+                    )
+                AS INT),
+                CAST(GETDATE() AS DATE)
+             ) < CAST(GETDATE() AS DATE)
+
+            THEN 'CAMBIO YA'
+
+        ELSE 'OPERATIVO'
+    END AS EstadoCambio,
+
+    DATEADD(
+        DAY,
+        CAST(r.PromedioDias AS INT),
+
+        DATEADD(
+            DAY,
+            CAST(
+                ((r.MTBF_Real * 0.8) - u.UsoActual) /
+                NULLIF(
+                    ((r.MTBF_Real * 0.8) / NULLIF(r.PromedioDias,0)),
+                    0
+                )
+            AS INT),
+            CAST(GETDATE() AS DATE)
+        )
+    ) AS ProximoMantenimiento
+
+FROM Clasificacion c
+INNER JOIN ResumenFinal r
+    ON c.Pieza = r.Pieza
+   AND c.Maquina = r.Maquina
+INNER JOIN UltimoRegistro u
+    ON c.Pieza = u.Pieza
+   AND c.Maquina = u.Maquina
+--ORDER BY c.Pieza;
+
+VIEW|dbo|vw_TopPiezas|CREATE VIEW vw_TopPiezas
+AS
+SELECT 
+    p.Codigo,
+    COUNT(*) AS TotalCambios
+FROM Pieza p
+WHERE 
+p.Codigo IS NOT NULL
+AND p.Codigo <> ''
+AND p.Codigo NOT IN (
+    'Win10',
+    'Tarjetas',
+    'NO REGISTRO',
+    'Ninguno',
+    'Ninguna',
+    'general',
+    '750 GOLD',
+    '-'
+)
+GROUP BY p.Codigo
+
+(20 rows affected)

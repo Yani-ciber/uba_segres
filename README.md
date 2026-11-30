@@ -1,0 +1,63 @@
+# SEGRES V2
+
+Nueva aplicación paralela al sistema anterior. La base fuente `UBA_SEGRES` se conserva sin escrituras; el destino es `UBA_SEGRES_V2`.
+
+## Arquitectura
+
+- `src/Segres.Domain`: entidades y reglas del dominio.
+- `src/Segres.Application`: casos de uso y contratos.
+- `src/Segres.Infrastructure.SqlServer`: persistencia EF Core y SQL Server.
+- `src/Segres.Api`: API REST, configuración y manejo HTTP.
+- `web/segres-web`: interfaz React/TypeScript.
+- `database/schema`: DDL versionado para el destino.
+- `database/migration`: scripts de carga verificable desde la base anterior.
+
+La base `UBA_SEGRES_V2` se creó en paralelo; no se copiaron filas en la instalación inicial. Para probar el sistema sin usar información empresarial, consulta [`database/test/README.md`](database/test/README.md), que crea una base aparte con datos ficticios.
+
+## Desarrollo
+
+Requisitos: .NET SDK 10, Node.js LTS y npm. Configurar `ConnectionStrings__SegresV2` por variable de entorno o secretos locales; nunca guardar credenciales en archivos versionados.
+
+```powershell
+dotnet run --project src/Segres.Api
+cd web/segres-web
+npm ci
+npm run dev
+```
+
+El cliente de desarrollo usa `/api` en el mismo origen a través del proxy de Vite. Para producción, publicar el cliente y servirlo desde el mismo origen de la API, con cookies seguras y protección antifalsificación.
+
+## Funciones de cuenta
+
+Antes de iniciar la API, aplicar una vez `database/schema/014_account_features.sql` en `UBA_SEGRES_V2`. Es una ampliación aditiva: crea el almacenamiento de foto, solicitudes de registro pendientes y tokens de recuperación; no borra ni altera los registros existentes.
+
+El registro crea solicitudes inactivas. Un usuario con rol llamado `Administrador` o `Admin` puede revisarlas desde **Mi perfil** y debe elegir explícitamente el rol antes de aprobar cada cuenta. Si los roles administrativos existentes tienen otro nombre, configurar `Auth__AdministratorRoleNames__0` con el nombre exacto.
+
+El cambio de contraseña y la foto funcionan después de aplicar el script. La recuperación usa SMTP configurable, por lo que sirve con Gmail, Microsoft 365/Outlook o el servidor de correo de la empresa. Gmail puede requerir una contraseña de aplicación; Microsoft 365 puede requerir que el administrador habilite SMTP AUTH para el buzón. No uses la contraseña normal de tu correo ni la guardes en este repositorio.
+
+Para Gmail usa `smtp.gmail.com`, puerto `587` y TLS; para Microsoft 365 usa `smtp.office365.com`, puerto `587` y TLS. En ambos casos, el remitente y el usuario deben corresponder a un buzón habilitado para enviar. El servidor empresarial puede tener otros valores.
+
+Configura el buzón en PowerShell y ejecuta el API desde esa misma ventana. La contraseña se solicita de forma oculta y se mantiene solo en la sesión local:
+
+```powershell
+$env:Email__Host = "smtp.gmail.com" # Microsoft 365: smtp.office365.com; empresa: SMTP indicado por TI
+$env:Email__Port = "587"
+$env:Email__From = "tu-correo@gmail.com"
+$env:Email__Username = "tu-correo@gmail.com"
+$env:Email__EnableSsl = "true"
+$env:PublicAppUrl = "http://localhost:5173"
+$secure = Read-Host "Contraseña de aplicación SMTP" -AsSecureString
+$pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+    $env:Email__Password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
+    dotnet run --project src/Segres.Api
+} finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)
+    Remove-Item Env:Email__Password -ErrorAction SilentlyContinue
+}
+```
+
+En Outlook/Microsoft 365 o en el correo empresarial, cambia `Email__Host`, `Email__From` y `Email__Username` por los datos reales del buzón. En **¿Olvidaste tu contraseña?**, escribe el mismo correo registrado en tu cuenta. El enlace vence a los 30 minutos y solo puede usarse una vez. Sin SMTP válido, la API informa que no pudo enviar el correo y no deja activo el token fallido.
+## Mantenimiento: hora de reinicio y tipo Stand By
+
+Aplicar `database/schema/015_restart_time_and_standby_type.sql` en `UBA_SEGRES_V2` antes de iniciar la API actualizada. El script agrega HoraReinicio sin borrar columnas ni órdenes, recupera las horas del origen `UBA_SEGRES_MIGRATION_SOURCE` cuando está adjunto e inserta el tipo Stand By solo si no existe. La migración inicial también copia HoraReinicio desde el respaldo para instalaciones nuevas.
