@@ -3,7 +3,8 @@ export type InvoicePdfRow = {
   date: string | null;
   report: string | null;
   machine: string | null;
-  serial: string | null;
+  arrival: string | null;
+  departure: string | null;
   dayType: string;
   description: string | null;
   hourlyRate: number | null;
@@ -46,6 +47,7 @@ function date(value: string | null): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
   return match ? `${match[3]}/${match[2]}/${match[1]}` : value;
 }
+function time(value: string | null): string { return value ? value.slice(0, 5) : '—'; }
 function isStandby(row: InvoicePdfRow): boolean {
   return row.description?.replaceAll('_', '').toLocaleUpperCase('es-PE').includes('STANDBY') ?? false;
 }
@@ -144,8 +146,9 @@ export function downloadInvoicePdf(options: {
     }
 
     const columns = [
-      { title: 'FECHA', width: 66 }, { title: 'MÁQUINA / SERIE', width: 142 }, { title: 'REPORTE', width: 125 },
-      { title: 'TIPO DE DÍA', width: 100 }, { title: 'HORA SOLUCIÓN', width: 110 }, { title: 'TARIFA', width: 120 }, { title: 'IMPORTE USD', width: CONTENT_WIDTH - 663 },
+      { title: 'FECHA', width: 65 }, { title: 'M\u00C1QUINA', width: 90 }, { title: 'REPORTE', width: 95 },
+      { title: 'TIPO DE D\u00CDA', width: 75 }, { title: 'HORA INICIO', width: 55 }, { title: 'HORA SALIDA', width: 55 },
+      { title: 'HORA SOLUCI\u00D3N', width: 75 }, { title: 'TARIFA', width: 115 }, { title: 'IMPORTE USD', width: CONTENT_WIDTH - 625 },
     ];
     rect(MARGIN, cursor, CONTENT_WIDTH, 20, '0.94 0.96 0.97');
     let x = MARGIN;
@@ -161,7 +164,7 @@ export function downloadInvoicePdf(options: {
   let layout = beginPage(false);
   for (const row of options.items) {
     const standby = isStandby(row);
-    const values = [date(row.date), `${row.machine || '—'}${row.serial ? ` - ${row.serial}` : ''}`, row.report || 'Sin reporte', row.dayType || '—', row.solutionTime || '—', row.hourlyRate === null ? '—' : `${money(row.hourlyRate)} / ${standby ? 'día' : 'h'}`, money(row.total)];
+    const values = [date(row.date), row.machine || '\u2014', row.report || 'Sin reporte', row.dayType || '\u2014', time(row.arrival), time(row.departure), row.solutionTime || '\u2014', row.hourlyRate === null ? '\u2014' : `${money(row.hourlyRate)} / ${standby ? 'd\u00EDa' : 'h'}`, money(row.total)];
     const cellLines = values.map((value, index) => wrap(value, Math.max(7, Math.floor((layout.columns[index].width - 6) / 3.6))));
     const lineCount = Math.max(...cellLines.map(lines => lines.length));
     const rowHeight = Math.max(20, 7.5 * lineCount + 8);
@@ -171,8 +174,8 @@ export function downloadInvoicePdf(options: {
     cellLines.forEach((lines, index) => {
       const column = layout.columns[index];
       lines.forEach((line, lineIndex) => {
-        const textX = index === 6 ? x + column.width - 3 - line.length * 3.5 : x + 3;
-        text(line, textX, cursor + 9 + lineIndex * 8, 7, index === 6, index === 6 ? '0.13 0.24 0.34' : '0.25 0.34 0.43');
+        const textX = index === 8 ? x + column.width - 3 - line.length * 3.5 : x + 3;
+        text(line, textX, cursor + 9 + lineIndex * 8, 7, index === 8, index === 8 ? '0.13 0.24 0.34' : '0.25 0.34 0.43');
       });
       x += column.width;
     });
