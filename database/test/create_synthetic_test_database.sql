@@ -42,6 +42,8 @@ GO
 :r database/schema/019_machine_sites.sql
 :r database/schema/020_role_permissions.sql
 :r database/schema/021_user_soft_delete.sql
+:r database/schema/022_catalog_management_permission.sql
+:r database/schema/023_global_module_catalog.sql
 :r database/test/synthetic_seed.sql
 
 PRINT N'Base SEGRES_DEMO_ANONIMIZADA creada con datos totalmente ficticios.';

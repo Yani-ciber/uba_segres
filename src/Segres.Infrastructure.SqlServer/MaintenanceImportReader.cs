@@ -274,6 +274,15 @@ public sealed class MaintenanceImportReader(SegresDbContext db) : IMaintenanceIm
                           AND UPPER(LTRIM(RTRIM(Nombre))) = UPPER({name})
                     )
                     """, cancellationToken);
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO maintenance.CatalogoModulo (Codigo, Nombre, Activo)
+                    SELECT NULL, {name}, 1
+                    WHERE NOT EXISTS
+                    (
+                        SELECT 1 FROM maintenance.CatalogoModulo
+                        WHERE UPPER(LTRIM(RTRIM(Nombre))) = UPPER({name})
+                    )
+                    """, cancellationToken);
             }
         }
     }

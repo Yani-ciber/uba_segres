@@ -61,3 +61,11 @@ En Outlook/Microsoft 365 o en el correo empresarial, cambia `Email__Host`, `Emai
 ## Mantenimiento: hora de reinicio y tipo Stand By
 
 Aplicar `database/schema/015_restart_time_and_standby_type.sql` en `UBA_SEGRES_V2` antes de iniciar la API actualizada. El script agrega HoraReinicio sin borrar columnas ni órdenes, recupera las horas del origen `UBA_SEGRES_MIGRATION_SOURCE` cuando está adjunto e inserta el tipo Stand By solo si no existe. La migración inicial también copia HoraReinicio desde el respaldo para instalaciones nuevas.
+
+## Administración de catálogos y roles
+
+La vista **Catálogos** permite administrar feriados, sedes y módulos. El catálogo de módulos es único y global: se muestran nombres sin repetir y no se asignan a una máquina desde esta vista. La tabla operativa `maintenance.Modulo`, que conserva los vínculos históricos entre máquina y módulo, se mantiene intacta. Las sedes y módulos se desactivan en vez de borrarse para preservar sus referencias. El sistema impide quitar un feriado si hay mantenimientos asociados a esa fecha porque afecta el cálculo de facturación. La vista **Roles y permisos** permite crear roles nuevos; comienzan sin permisos y el administrador los asigna en la matriz.
+
+Antes de usar estas opciones en una base existente, aplica una vez `database/schema/022_catalog_management_permission.sql` y `database/schema/023_global_module_catalog.sql` en `UBA_SEGRES_V2`. Son ampliaciones aditivas: la primera crea el permiso `catalogos.manage` y lo asigna a los roles Administrador/Admin existentes; la segunda crea el catálogo global y lo inicializa con nombres únicos de los módulos actuales, sin borrar ni modificar el historial. Luego reinicia la API y vuelve a iniciar sesión para renovar los permisos de la interfaz. No modifica las contraseñas ni los registros operativos.
+
+La importación de catálogos acepta Excel `.xlsx` con encabezados en la primera fila: feriados requiere `Fecha` y `Descripción` (fecha en formato `dd/mm/aaaa` si se guarda como texto); módulos requiere `Nombre` o `Módulo`, y permite `Código` opcional. Primero se genera una vista previa. Los feriados duplicados por fecha actualizan su descripción cuando cambia; los módulos repetidos se omiten. Las filas inválidas se muestran con su número y motivo.

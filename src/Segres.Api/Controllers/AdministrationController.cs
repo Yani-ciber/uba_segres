@@ -207,6 +207,27 @@ public sealed class AdministrationController(SegresDbContext db) : ControllerBas
         return NoContent();
     }
 
+    [HttpPost("roles")]
+    [Authorize(Policy = "roles.manage")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateRole([FromBody] CreateRoleRequest request, CancellationToken cancellationToken)
+    {
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Unauthorized();
+        var code = request.Code.Trim().ToUpperInvariant();
+        var name = request.Name.Trim();
+        if (code is "ADMIN" or "ADMINISTRADOR" || name.Equals("Admin", StringComparison.OrdinalIgnoreCase) || name.Equals("Administrador", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { message = "Ese código o nombre está reservado para el rol administrador." });
+        if (await db.Roles.AnyAsync(x => x.Codigo == code || x.Nombre == name, cancellationToken))
+            return Conflict(new { message = "Ya existe un rol con ese código o nombre." });
+
+        var role = new Rol { Codigo = code, Nombre = name };
+        db.Roles.Add(role);
+        db.EventosAuditoria.Add(Audit(actorId, "RolCreado", "Rol", code, name));
+        try { await db.SaveChangesAsync(cancellationToken); }
+        catch (DbUpdateException) { return Conflict(new { message = "Ya existe un rol con ese código." }); }
+        return StatusCode(StatusCodes.Status201Created, new { id = role.RolId, code = role.Codigo, name = role.Nombre, permissions = Array.Empty<string>() });
+    }
+
     private Task<int[]> AdministratorRoleIds(CancellationToken cancellationToken) => db.Roles.AsNoTracking()
         .Where(x => x.Nombre == "Administrador" || x.Nombre == "Admin")
         .Select(x => x.RolId).ToArrayAsync(cancellationToken);
@@ -263,4 +284,10 @@ public sealed class UpdateUserRequest
 public sealed class UpdateRolePermissionsRequest
 {
     [Required] public string[] PermissionCodes { get; init; } = [];
+}
+
+public sealed class CreateRoleRequest
+{
+    [Required, RegularExpression(@"^[A-Za-z0-9_-]{2,50}$")] public string Code { get; init; } = "";
+    [Required, StringLength(100, MinimumLength = 2)] public string Name { get; init; } = "";
 }

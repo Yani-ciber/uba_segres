@@ -15,6 +15,9 @@ public sealed class SegresDbContext(DbContextOptions<SegresDbContext> options) :
 {
     public DbSet<Maquina> Maquinas => Set<Maquina>();
     public DbSet<Sede> Sedes => Set<Sede>();
+    public DbSet<Modulo> Modulos => Set<Modulo>();
+    public DbSet<CatalogoModulo> CatalogoModulos => Set<CatalogoModulo>();
+    public DbSet<Feriado> Feriados => Set<Feriado>();
     public DbSet<OrdenMantenimiento> OrdenesMantenimiento => Set<OrdenMantenimiento>();
     public DbSet<TipoMantenimiento> TiposMantenimiento => Set<TipoMantenimiento>();
     public DbSet<Severidad> Severidades => Set<Severidad>();
@@ -56,6 +59,29 @@ public sealed class SegresDbContext(DbContextOptions<SegresDbContext> options) :
             b.HasIndex(x => x.Codigo).IsUnique();
             b.Property(x => x.Codigo).HasMaxLength(30).IsRequired();
             b.Property(x => x.Nombre).HasMaxLength(120).IsRequired();
+        });
+        modelBuilder.Entity<Modulo>(b =>
+        {
+            b.ToTable("Modulo", "maintenance");
+            b.HasKey(x => x.ModuloId);
+            b.Property(x => x.Codigo).HasMaxLength(50);
+            b.Property(x => x.Nombre).HasMaxLength(120).IsRequired();
+            b.HasOne(x => x.Maquina).WithMany().HasForeignKey(x => x.MaquinaId);
+        });
+        modelBuilder.Entity<CatalogoModulo>(b =>
+        {
+            b.ToTable("CatalogoModulo", "maintenance");
+            b.HasKey(x => x.CatalogoModuloId);
+            b.HasIndex(x => x.Nombre).IsUnique();
+            b.Property(x => x.Codigo).HasMaxLength(50);
+            b.Property(x => x.Nombre).HasMaxLength(120).IsRequired();
+            b.Property(x => x.CreadoUtc).HasDefaultValueSql("SYSUTCDATETIME()");
+        });
+        modelBuilder.Entity<Feriado>(b =>
+        {
+            b.ToTable("Feriado", "core");
+            b.HasKey(x => x.Fecha);
+            b.Property(x => x.Nombre).HasMaxLength(150);
         });
         modelBuilder.Entity<OrdenMantenimiento>(b =>
         {
@@ -268,7 +294,7 @@ public sealed class MachineReader(SegresDbContext db) : IMachineReader
         var items = await query.OrderBy(x => x.Nombre).ThenBy(x => x.Codigo)
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(x => new MachineListItem(x.MaquinaId, x.Codigo, x.Nombre, x.Serie, x.Modelo,
-                x.Sede == null ? "Sin sede" : x.Sede.Nombre, x.Fabricante,
+                x.Sede == null ? "Sin sede" : x.Sede.Nombre, x.SedeId, x.Fabricante,
                 db.OrdenesMantenimiento.AsNoTracking()
                     .Where(order => order.MaquinaId == x.MaquinaId && order.Estado == "Completado" &&
                         order.ContadorFinal != null && order.ContadorFinal >= 0 &&
@@ -282,6 +308,10 @@ public sealed class MachineReader(SegresDbContext db) : IMachineReader
         return new PageResult<MachineListItem>(items, page, pageSize, total);
     }
 
+    public async Task<IReadOnlyList<MachineSiteOption>> ActiveSitesAsync(CancellationToken cancellationToken) =>
+        await db.Sedes.AsNoTracking().Where(x => x.Activa).OrderBy(x => x.Nombre)
+            .Select(x => new MachineSiteOption(x.SedeId, x.Codigo, x.Nombre)).ToListAsync(cancellationToken);
+
     public async Task<int?> CreateAsync(CreateMachineCommand command, int userId, CancellationToken cancellationToken)
     {
         var code = string.IsNullOrWhiteSpace(command.Code) ? await GenerateMachineCodeAsync(cancellationToken) : command.Code.Trim();
@@ -289,6 +319,7 @@ public sealed class MachineReader(SegresDbContext db) : IMachineReader
         var machine = new Maquina
         {
             Codigo = code,
+            SedeId = command.SiteId,
             Nombre = command.Name.Trim(),
             Modelo = string.IsNullOrWhiteSpace(command.Model) ? null : command.Model.Trim(),
             Serie = string.IsNullOrWhiteSpace(command.Serial) ? null : command.Serial.Trim(),
@@ -322,6 +353,7 @@ public sealed class MachineReader(SegresDbContext db) : IMachineReader
             return new MachineUpdateResult(true, true);
 
         machine.Codigo = code;
+        machine.SedeId = command.SiteId;
         machine.Nombre = command.Name.Trim();
         machine.Modelo = string.IsNullOrWhiteSpace(command.Model) ? null : command.Model.Trim();
         machine.Serie = string.IsNullOrWhiteSpace(command.Serial) ? null : command.Serial.Trim();
