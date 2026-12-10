@@ -12,7 +12,6 @@ type Analytics = {
   byHour: { hour: number; count: number }[];
   compliance: { machine: string; ok: number; failed: number }[];
   byShift: { machine: string; shift: string; count: number }[];
-  topParts: { name: string; count: number }[];
   modules: { machine: string; module: string; count: number }[];
   solutionTimes: { machine: string; averageMinutes: number; serviceCount: number }[];
 };
@@ -27,6 +26,8 @@ function ChartPanel({ title, subtitle, icon: Icon, children, className = '' }: {
 
 export default function AnalyticsPage() {
   const [year, setYear] = useState(new Date().getFullYear());
+  const [moduleTopLimit, setModuleTopLimit] = useState(5);
+  const [moduleMachine, setModuleMachine] = useState('');
   const [data, setData] = useState<Analytics | null>(null); const [error, setError] = useState(''); const [loading, setLoading] = useState(true);
   useEffect(() => {
     const abort = new AbortController(); setLoading(true); setError('');
@@ -39,6 +40,7 @@ export default function AnalyticsPage() {
       .finally(() => { if (!abort.signal.aborted) setLoading(false); });
     return () => abort.abort();
   }, [year]);
+  useEffect(() => setModuleMachine(''), [year]);
 
   const maintenanceTrend = useMemo<EChartsOption>(() => ({
     color: chartColors, tooltip: { trigger: 'axis' }, legend: { bottom: 0, textStyle: { color: '#738497', fontSize: 10 } },
@@ -86,18 +88,22 @@ export default function AnalyticsPage() {
   }, [data?.solutionTimes]);  const typeMixChart = useMemo<EChartsOption>(() => ({ color: chartColors.slice(0,3), tooltip: { trigger: 'item' }, legend: { bottom: 0, textStyle: { color: '#738497', fontSize: 10 } },
     series: [{ name: 'Intervenciones', type: 'pie', radius: ['48%','76%'], center: ['50%','45%'], itemStyle: { borderColor: '#fff', borderWidth: 3 }, label: { formatter: '{b}: {d}%' },
       data: [{ name: 'Correctivo', value: data?.kpis.corrective ?? 0 }, { name: 'Preventivo', value: data?.kpis.preventive ?? 0 }, { name: 'Otros', value: data?.kpis.other ?? 0 }] }] }), [data]);
-  const partChart = useMemo<EChartsOption>(() => { const parts = [...(data?.topParts ?? [])].reverse(); return {
-    color: [chartColors[2]], tooltip: { trigger: 'axis' }, grid: { left: 90, right: 16, top: 10, bottom: 20 },
-    xAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: '#edf1f4' } }, axisLabel: { color: '#8a98a5', fontSize: 9 } },
-    yAxis: { type: 'category', data: parts.map(x => x.name), axisLabel: { color: '#63778b', fontSize: 9 } },
-    series: [{ name: 'Unidades registradas', type: 'bar', data: parts.map(x => x.count), barMaxWidth: 16, itemStyle: { borderRadius: [0,5,5,0] } }] };
-  }, [data]);
-  const moduleChart = useMemo<EChartsOption>(() => { const modules = [...(data?.modules ?? [])].reverse(); return {
-    color: [chartColors[4]], tooltip: { trigger: 'axis' }, grid: { left: 130, right: 16, top: 10, bottom: 20 },
-    xAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: '#edf1f4' } }, axisLabel: { color: '#8a98a5', fontSize: 9 } },
-    yAxis: { type: 'category', data: modules.map(x => `${x.machine} · ${x.module}`), axisLabel: { color: '#63778b', fontSize: 9 } },
-    series: [{ name: 'Atenciones', type: 'bar', data: modules.map(x => x.count), barMaxWidth: 16, itemStyle: { borderRadius: [0,5,5,0] } }] };
-  }, [data]);
+  const moduleMachines = [...new Set(data?.modules.map(item => item.machine) ?? [])].sort((a, b) => a.localeCompare(b, 'es'));
+  const filteredModules = (data?.modules ?? [])
+    .filter(item => !moduleMachine || item.machine === moduleMachine)
+    .sort((a, b) => b.count - a.count || a.machine.localeCompare(b.machine, 'es') || a.module.localeCompare(b.module, 'es'))
+    .slice(0, moduleTopLimit);
+  const mostReportedModule = filteredModules[0] ?? null;
+  const moduleChart = useMemo<EChartsOption>(() => { const modules = [...filteredModules].reverse(); return {
+    color: [chartColors[4]], tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: (params: unknown) => {
+      const point = Array.isArray(params) ? params[0] as { dataIndex?: number; value?: number } : {};
+      const item = modules[point.dataIndex ?? -1];
+      return item ? `${item.machine} · ${item.module}<br/>Registros: ${number(item.count)}` : '';
+    } }, grid: { left: 245, right: 24, top: 12, bottom: 28 },
+    xAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: '#edf1f4' } }, axisLabel: { color: '#8a98a5', fontSize: 10 } },
+    yAxis: { type: 'category', data: modules.map(x => `${x.machine} · ${x.module}`), axisLabel: { color: '#63778b', fontSize: 10, width: 225, overflow: 'break', lineHeight: 14 } },
+    series: [{ name: 'Registros de módulo', type: 'bar', data: modules.map(item => ({ value: item.count, itemStyle: { color: item === mostReportedModule ? '#d94b55' : chartColors[4], borderRadius: [0,5,5,0] } })), barMaxWidth: 20 }] };
+  }, [filteredModules, mostReportedModule]);
   const tierHoursChart = useMemo<EChartsOption>(() => ({ color: [chartColors[0], chartColors[1]], tooltip: { trigger: 'axis', valueFormatter: value => Number(value).toLocaleString('es-PE', { maximumFractionDigits: 2 }) }, legend: { bottom: 0, textStyle: { color: '#738497', fontSize: 10 } },
     grid: { left: 38, right: 14, top: 14, bottom: 48 }, xAxis: { type: 'category', data: monthLabels, axisLabel: { color: '#7c8c9b', fontSize: 9 } },
     yAxis: { type: 'value', name: 'Horas', axisLabel: { color: '#8a98a5', fontSize: 9 }, splitLine: { lineStyle: { color: '#edf1f4' } } },
@@ -139,8 +145,11 @@ export default function AnalyticsPage() {
       <ChartPanel title="Tiempo promedio de solución" subtitle={`Promedio de correctivos y otros · ${year} · min por atención · STAND BY excluido`} icon={Clock3}>{data?.solutionTimes?.length ? <EChart option={solutionTimeChart} label={`Tiempo promedio de solución por máquina en ${year}, en minutos`}/> : <div className="analytics-no-data">No hay horas de solución registradas para este año.</div>}</ChartPanel>
       <ChartPanel title="Horas por tipo de tarifa" subtitle="Tiempo mensual facturado en cada tramo" icon={Clock3}><EChart option={tierHoursChart} label="Horas mensuales facturadas en tramos 75 y 100"/></ChartPanel>
       <ChartPanel title="Facturación por mes" subtitle="Total a pagar con IGV y desglose por tramos · USD" icon={ChartNoAxesCombined}><EChart option={billingChart} label="Facturación mensual total con IGV y desglose por tramo"/></ChartPanel>
-      <ChartPanel title="Piezas más utilizadas" subtitle="Cantidad registrada en las órdenes del año" icon={Wrench}>{data?.topParts?.length ? <EChart option={partChart} height={280} label="Diez piezas más utilizadas"/> : <div className="analytics-no-data">No hay piezas registradas para este año.</div>}</ChartPanel>
-      <ChartPanel title="Módulos con más atenciones" subtitle="Máquina y módulo registrados en el historial" icon={Wrench}>{data?.modules?.length ? <EChart option={moduleChart} height={300} label="Módulos con más atenciones por máquina"/> : <div className="analytics-no-data">No hay módulos registrados para este año.</div>}</ChartPanel>
+      <ChartPanel title="Módulos con más registros por máquina" subtitle={`Correctivos y Otros · enero–diciembre de ${year} · STAND BY excluido`} icon={Wrench} className="analytics-module-chart">
+        {!loading && mostReportedModule && <div className="analytics-module-alert"><span className="analytics-module-pulse" aria-hidden="true"/><span><strong>Mayor incidencia registrada</strong><small>{mostReportedModule.machine} · {mostReportedModule.module} · {number(mostReportedModule.count)} registros</small></span></div>}
+        <div className="analytics-module-filters"><label><span>Mostrar</span><select value={moduleTopLimit} onChange={event => setModuleTopLimit(Number(event.target.value))}><option value={5}>Top 5</option><option value={7}>Top 7</option><option value={10}>Top 10</option><option value={15}>Top 15</option></select></label><label><span>Máquina</span><select value={moduleMachine} onChange={event => setModuleMachine(event.target.value)}><option value="">Todas las máquinas</option>{moduleMachines.map(item => <option key={item} value={item}>{item}</option>)}</select></label></div>
+        {loading ? <div className="analytics-no-data">Cargando módulos…</div> : filteredModules.length ? <EChart option={moduleChart} height={Math.max(270, filteredModules.length * 36 + 65)} label={`Hasta top ${moduleTopLimit} módulos por máquina en ${year}, ${moduleMachine || 'todas las máquinas'}`}/> : <div className="analytics-no-data">No hay módulos vinculados a esta máquina en Correctivos u Otros.</div>}
+      </ChartPanel>
     </div>
   </>;
 }

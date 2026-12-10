@@ -16,8 +16,13 @@ public sealed class SegresDbContext(DbContextOptions<SegresDbContext> options) :
     public DbSet<Maquina> Maquinas => Set<Maquina>();
     public DbSet<Sede> Sedes => Set<Sede>();
     public DbSet<Modulo> Modulos => Set<Modulo>();
+    public DbSet<ModuloAlias> ModuloAliases => Set<ModuloAlias>();
     public DbSet<CatalogoModulo> CatalogoModulos => Set<CatalogoModulo>();
     public DbSet<Feriado> Feriados => Set<Feriado>();
+    public DbSet<PlanPreventivoProveedor> PlanesPreventivosProveedor => Set<PlanPreventivoProveedor>();
+    public DbSet<RevisionModuloPlan> RevisionesModulosPlan => Set<RevisionModuloPlan>();
+    public DbSet<HorarioTurnoMensual> HorariosTurnosMensuales => Set<HorarioTurnoMensual>();
+    public DbSet<RegistroSinOperador> RegistrosSinOperador => Set<RegistroSinOperador>();
     public DbSet<OrdenMantenimiento> OrdenesMantenimiento => Set<OrdenMantenimiento>();
     public DbSet<TipoMantenimiento> TiposMantenimiento => Set<TipoMantenimiento>();
     public DbSet<Severidad> Severidades => Set<Severidad>();
@@ -68,6 +73,14 @@ public sealed class SegresDbContext(DbContextOptions<SegresDbContext> options) :
             b.Property(x => x.Nombre).HasMaxLength(120).IsRequired();
             b.HasOne(x => x.Maquina).WithMany().HasForeignKey(x => x.MaquinaId);
         });
+        modelBuilder.Entity<ModuloAlias>(b =>
+        {
+            b.ToTable("ModuloAlias", "maintenance");
+            b.HasKey(x => x.ModuloAliasId);
+            b.HasIndex(x => new { x.MaquinaId, x.Alias }).IsUnique();
+            b.Property(x => x.Alias).HasMaxLength(160).IsRequired();
+            b.HasOne<Modulo>().WithMany().HasForeignKey(x => x.ModuloId);
+        });
         modelBuilder.Entity<CatalogoModulo>(b =>
         {
             b.ToTable("CatalogoModulo", "maintenance");
@@ -82,6 +95,66 @@ public sealed class SegresDbContext(DbContextOptions<SegresDbContext> options) :
             b.ToTable("Feriado", "core");
             b.HasKey(x => x.Fecha);
             b.Property(x => x.Nombre).HasMaxLength(150);
+        });
+        modelBuilder.Entity<PlanPreventivoProveedor>(b =>
+        {
+            b.ToTable("PlanPreventivoProveedor", "maintenance");
+            b.HasKey(x => x.PlanPreventivoProveedorId);
+            b.HasIndex(x => new { x.MaquinaId, x.FechaProgramada });
+            b.HasIndex(x => x.OrdenMantenimientoId).IsUnique().HasFilter("[OrdenMantenimientoId] IS NOT NULL");
+            b.Property(x => x.Proveedor).HasMaxLength(120).IsRequired();
+            b.Property(x => x.HoraProgramada).HasColumnType("time(0)").HasDefaultValueSql("'09:00:00'");
+            b.Property(x => x.Observacion).HasMaxLength(500);
+            b.Property(x => x.Estado).HasMaxLength(20).IsRequired();
+            b.Property(x => x.CreadoUtc).HasDefaultValueSql("SYSUTCDATETIME()").ValueGeneratedOnAdd();
+            b.Property(x => x.ActualizadoUtc).HasDefaultValueSql("SYSUTCDATETIME()");
+            b.Property(x => x.RowVersion).IsRowVersion();
+            b.HasOne(x => x.Maquina).WithMany().HasForeignKey(x => x.MaquinaId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.OrdenMantenimiento).WithMany().HasForeignKey(x => x.OrdenMantenimientoId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<RevisionModuloPlan>(b =>
+        {
+            b.ToTable("RevisionModuloPlan", "maintenance");
+            b.HasKey(x => x.RevisionModuloPlanId);
+            b.HasIndex(x => new { x.ModuloId, x.FechaProgramada }).IsUnique()
+                .HasFilter("[Estado] <> N'Cancelada'");
+            b.HasIndex(x => new { x.Estado, x.FechaProgramada });
+            b.Property(x => x.Estado).HasMaxLength(20).IsRequired();
+            b.Property(x => x.Observacion).HasMaxLength(500);
+            b.Property(x => x.CreadoUtc).HasDefaultValueSql("SYSUTCDATETIME()").ValueGeneratedOnAdd();
+            b.Property(x => x.ActualizadoUtc).HasDefaultValueSql("SYSUTCDATETIME()");
+            b.Property(x => x.RowVersion).IsRowVersion();
+            b.HasOne(x => x.Modulo).WithMany().HasForeignKey(x => x.ModuloId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.CreadoPorUsuarioId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<HorarioTurnoMensual>(b =>
+        {
+            b.ToTable("HorarioTurnoMensual", "operation");
+            b.HasKey(x => x.HorarioTurnoMensualId);
+            b.HasIndex(x => new { x.Anio, x.Mes, x.DiaSemana, x.CodigoTurno }).IsUnique();
+            b.Property(x => x.CodigoTurno).HasMaxLength(30).IsRequired();
+            b.Property(x => x.NombreTurno).HasMaxLength(60).IsRequired();
+            b.Property(x => x.HoraInicio).HasColumnType("time(0)");
+            b.Property(x => x.HoraFin).HasColumnType("time(0)");
+            b.Property(x => x.ActualizadoUtc).HasDefaultValueSql("SYSUTCDATETIME()");
+            b.Property(x => x.RowVersion).IsRowVersion();
+            b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.ActualizadoPorUsuarioId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<RegistroSinOperador>(b =>
+        {
+            b.ToTable("RegistroSinOperador", "operation");
+            b.HasKey(x => x.RegistroSinOperadorId);
+            b.HasIndex(x => new { x.Fecha, x.MaquinaId, x.CodigoTurno });
+            b.HasIndex(x => new { x.MaquinaId, x.Fecha, x.CodigoTurno }).IsUnique().HasFilter("[Anulado] = 0");
+            b.Property(x => x.CodigoTurno).HasMaxLength(30).IsRequired();
+            b.Property(x => x.HorasAfectadas).HasPrecision(6, 2);
+            b.Property(x => x.Motivo).HasMaxLength(40).IsRequired();
+            b.Property(x => x.Observacion).HasMaxLength(500);
+            b.Property(x => x.RegistradoUtc).HasDefaultValueSql("SYSUTCDATETIME()");
+            b.Property(x => x.RowVersion).IsRowVersion();
+            b.HasOne(x => x.Maquina).WithMany().HasForeignKey(x => x.MaquinaId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.RegistradoPorUsuarioId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Usuario>().WithMany().HasForeignKey(x => x.AnuladoPorUsuarioId).OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<OrdenMantenimiento>(b =>
         {
@@ -680,6 +753,256 @@ public sealed class DashboardReader(SegresDbContext db) : IDashboardReader
 
 public sealed class AnalyticsReader(SegresDbContext db) : IAnalyticsReader
 {
+    public async Task<CorrectiveMaintenanceOkr> GetCorrectiveMaintenanceOkrAsync(int baselineYear, int comparisonYear,
+        int throughMonth, string maintenanceType, CancellationToken cancellationToken)
+    {
+        var baselineStart = new DateTime(baselineYear, 1, 1);
+        var comparisonStart = new DateTime(comparisonYear, 1, 1);
+        var baselineEnd = baselineStart.AddMonths(throughMonth);
+        var comparisonEnd = comparisonStart.AddMonths(throughMonth);
+        var years = await db.OrdenesMantenimiento.AsNoTracking()
+            .Where(order => order.FechaSolicitud != null || order.FechaInicio != null)
+            .Select(order => (order.FechaSolicitud ?? order.FechaInicio)!.Value.Year)
+            .Distinct().OrderByDescending(year => year).ToListAsync(cancellationToken);
+        years = years.Union([baselineYear, comparisonYear]).OrderByDescending(year => year).ToList();
+
+        var source = await (from order in db.OrdenesMantenimiento.AsNoTracking()
+                            join machine in db.Maquinas.AsNoTracking() on order.MaquinaId equals machine.MaquinaId
+                            join typeRow in db.TiposMantenimiento.AsNoTracking()
+                                on order.TipoMantenimientoId equals (int?)typeRow.TipoMantenimientoId into typeGroup
+                            from type in typeGroup.DefaultIfEmpty()
+                            let serviceDate = order.FechaSolicitud ?? order.FechaInicio
+                            where serviceDate >= baselineStart && serviceDate < baselineEnd
+                               || serviceDate >= comparisonStart && serviceDate < comparisonEnd
+                            select new
+                            {
+                                Date = serviceDate,
+                                MachineId = machine.MaquinaId,
+                                SiteId = machine.SedeId,
+                                Site = machine.Sede == null ? null : machine.Sede!.Nombre,
+                                order.FechaInicio,
+                                order.FechaFin,
+                                order.TipoOrigen,
+                                TypeCode = type == null ? null : type.Codigo,
+                                TypeName = type == null ? null : type.Nombre,
+                                Machine = machine.Nombre,
+                            }).ToListAsync(cancellationToken);
+
+        static string Normalize(string? value) => new(value?.Where(char.IsLetterOrDigit)
+            .Select(char.ToUpperInvariant).ToArray() ?? []);
+        static string ResolveType(string? origin, string? code, string? name)
+        {
+            var catalogName = Normalize(name);
+            if (catalogName.Length > 0)
+                return catalogName;
+
+            var catalogCode = Normalize(code);
+            if (catalogCode.Length > 0 && !catalogCode.StartsWith("LEGACY", StringComparison.Ordinal))
+                return catalogCode;
+
+            return Normalize(origin);
+        }
+        static decimal? Average(IEnumerable<decimal> values)
+        {
+            var list = values.ToList();
+            return list.Count == 0 ? null : decimal.Round(list.Average(), 2, MidpointRounding.AwayFromZero);
+        }
+
+        static bool IsStandBy(string? origin, string? code, string? name, string machine) =>
+            Normalize(machine).Contains("STANDBY", StringComparison.Ordinal) ||
+            new[] { origin, code, name }.Any(value => Normalize(value).Contains("STANDBY", StringComparison.Ordinal));
+        static bool IsIncluded(string? origin, string? code, string? name, string machine, string filter)
+        {
+            var type = ResolveType(origin, code, name);
+            if (IsStandBy(origin, code, name, machine)) return false;
+            var corrective = type.Contains("CORRECTIV", StringComparison.Ordinal) || type == "C";
+            var preventive = type.Contains("PREVENTIV", StringComparison.Ordinal) || type == "P";
+            return filter switch
+            {
+                "corrective" => corrective,
+                "other" => !corrective && !preventive,
+                _ => !preventive,
+            };
+        }
+
+        var includedRows = source.Where(row => row.Date.HasValue &&
+            IsIncluded(row.TipoOrigen, row.TypeCode, row.TypeName, row.Machine, maintenanceType)).ToList();
+        var samples = includedRows.Select(row => new
+            {
+                Year = row.Date!.Value.Year,
+                Month = row.Date.Value.Month,
+                row.MachineId,
+                row.Machine,
+                row.SiteId,
+                row.Site,
+                Minutes = row.FechaInicio.HasValue && row.FechaFin.HasValue && row.FechaFin > row.FechaInicio
+                    ? (decimal?)(row.FechaFin.Value - row.FechaInicio.Value).TotalMinutes
+                    : null,
+            }).ToList();
+
+        CorrectiveOkrPeriod BuildPeriod(int year)
+        {
+            var rows = samples.Where(row => row.Year == year && row.Month <= throughMonth).ToList();
+            var valid = rows.Where(row => row.Minutes.HasValue).Select(row => row.Minutes!.Value).ToList();
+            return new CorrectiveOkrPeriod(year, Average(valid), valid.Count, rows.Count - valid.Count);
+        }
+
+        var baseline = BuildPeriod(baselineYear);
+        var comparison = BuildPeriod(comparisonYear);
+        decimal? reduction = baseline.AverageMinutes.HasValue && comparison.AverageMinutes.HasValue
+            ? decimal.Round(baseline.AverageMinutes.Value - comparison.AverageMinutes.Value, 2, MidpointRounding.AwayFromZero)
+            : (decimal?)null;
+        var baselineAverage = baseline.AverageMinutes.GetValueOrDefault();
+        decimal? reductionPercent = baselineAverage > 0 && reduction.HasValue
+            ? decimal.Round(reduction.Value / baselineAverage * 100m, 2, MidpointRounding.AwayFromZero)
+            : (decimal?)null;
+        var monthly = Enumerable.Range(1, throughMonth).Select(month =>
+        {
+            var baselineMonth = samples.Where(row => row.Year == baselineYear && row.Month == month && row.Minutes.HasValue)
+                .Select(row => row.Minutes!.Value).ToList();
+            var comparisonMonth = samples.Where(row => row.Year == comparisonYear && row.Month == month && row.Minutes.HasValue)
+                .Select(row => row.Minutes!.Value).ToList();
+            return new CorrectiveOkrMonth(month, Average(baselineMonth), baselineMonth.Count,
+                Average(comparisonMonth), comparisonMonth.Count, baselineMonth.Sum(), comparisonMonth.Sum());
+        }).ToList();
+        var scheduleMachineRows = await db.Maquinas.AsNoTracking()
+            .Where(machine => machine.Activa && machine.SedeId != null)
+            .Select(machine => new
+            {
+                machine.MaquinaId,
+                machine.Nombre,
+                machine.FechaPuestaServicio,
+                Site = machine.Sede == null ? "" : machine.Sede.Nombre
+            })
+            .ToListAsync(cancellationToken);
+        var scheduleMachines = scheduleMachineRows
+            .Where(machine => !Normalize(machine.Nombre).Contains("STANDBY", StringComparison.Ordinal))
+            .Select(machine => new
+            {
+                machine.MaquinaId,
+                machine.Nombre,
+                machine.FechaPuestaServicio,
+                Site = machine.Site.Length > 0 ? machine.Site :
+                    Normalize(machine.Nombre) is "DC1" or "MC2" ? "Miraflores" : "Independencia"
+            })
+            .ToList();
+        var holidayStart = DateOnly.FromDateTime(baselineStart);
+        var holidayEnd = DateOnly.FromDateTime(comparisonEnd);
+        var holidays = await db.Feriados.AsNoTracking()
+            .Where(holiday => holiday.Fecha >= holidayStart && holiday.Fecha < holidayEnd)
+            .Select(holiday => holiday.Fecha)
+            .ToListAsync(cancellationToken);
+        var holidayDates = holidays.ToHashSet();
+        var savedScheduleRows = new List<HorarioTurnoMensual>();
+        try
+        {
+            savedScheduleRows = await db.HorariosTurnosMensuales.AsNoTracking()
+                .Where(row => (row.Anio == baselineYear || row.Anio == comparisonYear) && row.Mes <= throughMonth ||
+                    (row.Anio == baselineYear - 1 || row.Anio == comparisonYear - 1) && row.Mes == 12)
+                .ToListAsync(cancellationToken);
+        }
+        catch (Microsoft.Data.SqlClient.SqlException exception) when (exception.Number == 208)
+        {
+            // If the optional schedule tables have not been installed, use the standard shift pattern.
+        }
+        var schedulesByPeriod = savedScheduleRows.GroupBy(row => (row.Anio, row.Mes))
+            .ToDictionary(group => group.Key, group => group.ToList());
+
+        List<(TimeOnly Start, TimeOnly End, bool EndNextDay)> DefaultShiftWindows(DateOnly date)
+        {
+            var windows = new List<(TimeOnly Start, TimeOnly End, bool EndNextDay)>();
+            var day = ((int)date.DayOfWeek + 6) % 7 + 1;
+            if (day <= 6)
+            {
+                windows.Add((new TimeOnly(7, 0), new TimeOnly(14, 30), false));
+                windows.Add((new TimeOnly(14, 30), new TimeOnly(22, 0), false));
+            }
+            if (day == 1) windows.Add((new TimeOnly(0, 1), new TimeOnly(6, 0), false));
+            if (day <= 5) windows.Add((new TimeOnly(23, 0), day == 5 ? new TimeOnly(6, 0) : new TimeOnly(7, 0), true));
+            return windows;
+        }
+
+        (decimal Hours, int Days) MachineSchedule(DateOnly? machineStart, int year, int month)
+        {
+            var firstDay = new DateOnly(year, month, 1);
+            var lastDay = new DateOnly(year, month, DateTime.DaysInMonth(year, month));
+            decimal total = 0;
+            var scheduledDates = new HashSet<DateOnly>();
+            void AddShift(DateTime start, DateTime end)
+            {
+                var cursor = start;
+                while (cursor < end)
+                {
+                    var date = DateOnly.FromDateTime(cursor);
+                    var midnight = date.AddDays(1).ToDateTime(TimeOnly.MinValue);
+                    var sliceEnd = end < midnight ? end : midnight;
+                    if (date.Year == year && date.Month == month && date.DayOfWeek != DayOfWeek.Sunday &&
+                        !holidayDates.Contains(date) && (!machineStart.HasValue || machineStart.Value <= date))
+                    {
+                        total += (decimal)(sliceEnd - cursor).TotalHours;
+                        scheduledDates.Add(date);
+                    }
+                    cursor = sliceEnd;
+                }
+            }
+
+            for (var date = firstDay.AddDays(-1); date <= lastDay; date = date.AddDays(1))
+            {
+                if (holidayDates.Contains(date)) continue;
+                var isoDay = ((int)date.DayOfWeek + 6) % 7 + 1;
+                List<(TimeOnly Start, TimeOnly End, bool EndNextDay)> shifts;
+                if (schedulesByPeriod.TryGetValue((date.Year, date.Month), out var savedForMonth))
+                    shifts = savedForMonth.Where(row => row.DiaSemana == isoDay && row.Activo)
+                        .Select(row => (row.HoraInicio, row.HoraFin, row.TerminaDiaSiguiente)).ToList();
+                else
+                    shifts = DefaultShiftWindows(date);
+
+                foreach (var shift in shifts)
+                {
+                    var start = date.ToDateTime(shift.Start);
+                    var endDate = shift.EndNextDay ? date.AddDays(1) : date;
+                    var end = endDate.ToDateTime(shift.End);
+                    if (end > start) AddShift(start, end);
+                }
+            }
+            return (total, scheduledDates.Count);
+        }
+
+        var machineMonthly = scheduleMachines.SelectMany(machine => Enumerable.Range(1, throughMonth).Select(month =>
+        {
+            var baselineSchedule = MachineSchedule(machine.FechaPuestaServicio, baselineYear, month);
+            var comparisonSchedule = MachineSchedule(machine.FechaPuestaServicio, comparisonYear, month);
+            var baselineDowntime = samples.Where(row => row.MachineId == machine.MaquinaId && row.Year == baselineYear && row.Month == month && row.Minutes.HasValue)
+                .Sum(row => row.Minutes!.Value) / 60m;
+            var comparisonDowntime = samples.Where(row => row.MachineId == machine.MaquinaId && row.Year == comparisonYear && row.Month == month && row.Minutes.HasValue)
+                .Sum(row => row.Minutes!.Value) / 60m;
+            return new CorrectiveOkrMachineMonth(machine.MaquinaId, machine.Nombre, machine.Site, month,
+                baselineSchedule.Days, baselineSchedule.Hours, baselineDowntime, Math.Max(0, baselineSchedule.Hours - baselineDowntime),
+                comparisonSchedule.Days, comparisonSchedule.Hours, comparisonDowntime, Math.Max(0, comparisonSchedule.Hours - comparisonDowntime));
+        })).ToList();
+        var sites = scheduleMachines.Select(machine => machine.Site).Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(site => site, StringComparer.OrdinalIgnoreCase).ToList();
+        var siteMonthly = sites.SelectMany(site => Enumerable.Range(1, throughMonth).Select(month =>
+        {
+            int CalendarWorkingDays(int year) => Enumerable.Range(1, DateTime.DaysInMonth(year, month))
+                .Count(day =>
+                {
+                    var date = new DateOnly(year, month, day);
+                    return date.DayOfWeek != DayOfWeek.Sunday && !holidayDates.Contains(date);
+                });
+            var rows = machineMonthly.Where(row => row.Month == month && string.Equals(row.Site, site, StringComparison.OrdinalIgnoreCase)).ToList();
+            var baselineScheduled = rows.Sum(row => row.BaselineScheduledHours);
+            var comparisonScheduled = rows.Sum(row => row.ComparisonScheduledHours);
+            var baselineDowntime = rows.Sum(row => row.BaselineDowntimeHours);
+            var comparisonDowntime = rows.Sum(row => row.ComparisonDowntimeHours);
+            return new CorrectiveOkrSiteMonth(site, month, CalendarWorkingDays(baselineYear), CalendarWorkingDays(comparisonYear),
+                baselineScheduled, baselineDowntime, Math.Max(0, baselineScheduled - baselineDowntime),
+                comparisonScheduled, comparisonDowntime, Math.Max(0, comparisonScheduled - comparisonDowntime));
+        })).ToList();
+        return new CorrectiveMaintenanceOkr(baselineYear, comparisonYear, throughMonth, maintenanceType, years, baseline, comparison,
+            reduction, reductionPercent, monthly, siteMonthly, machineMonthly);
+    }
+
     public async Task<MaintenanceAnalytics> GetMaintenanceAsync(int? requestedYear, CancellationToken cancellationToken)
     {
         var maintenanceYears = await db.OrdenesMantenimiento.AsNoTracking().Where(x => x.FechaSolicitud != null)
@@ -810,13 +1133,22 @@ public sealed class AnalyticsReader(SegresDbContext db) : IAnalyticsReader
             ORDER BY SUM(CASE WHEN pm.Cantidad IS NULL OR pm.Cantidad = 0 THEN 1 ELSE pm.Cantidad END) DESC
             """, year).ToListAsync(cancellationToken);
         var modules = await db.Database.SqlQueryRaw<ModuleAnalytics>("""
-            SELECT TOP (20) m.Nombre AS [Machine], dm.NombreModulo AS [Module], COUNT(*) AS [Count]
-            FROM maintenance.DetalleModulo dm
-            JOIN maintenance.OrdenMantenimiento o ON o.OrdenMantenimientoId = dm.OrdenMantenimientoId
-            JOIN core.Maquina m ON m.MaquinaId = o.MaquinaId
-            WHERE o.FechaSolicitud >= DATEFROMPARTS({0}, 1, 1) AND o.FechaSolicitud < DATEFROMPARTS({0} + 1, 1, 1)
-            GROUP BY m.Nombre, dm.NombreModulo
-            ORDER BY COUNT(*) DESC
+            SELECT machine.Nombre AS [Machine], module.Nombre AS [Module], COUNT(*) AS [Count]
+            FROM maintenance.DetalleModulo detail
+            JOIN maintenance.OrdenMantenimiento orderRow
+              ON orderRow.OrdenMantenimientoId = detail.OrdenMantenimientoId
+            JOIN maintenance.TipoMantenimiento type
+              ON type.TipoMantenimientoId = orderRow.TipoMantenimientoId
+            JOIN core.Maquina machine ON machine.MaquinaId = orderRow.MaquinaId
+            JOIN maintenance.Modulo module
+              ON module.ModuloId = detail.ModuloId
+             AND module.MaquinaId = orderRow.MaquinaId
+            WHERE UPPER(LTRIM(RTRIM(type.Nombre))) IN (N'CORRECTIVO', N'OTROS')
+              AND REPLACE(REPLACE(REPLACE(UPPER(LTRIM(RTRIM(machine.Nombre))), N' ', N''), N'-', N''), N'_', N'') <> N'STANDBY'
+              AND COALESCE(orderRow.FechaSolicitud, orderRow.FechaInicio, orderRow.FechaFin) >= DATEFROMPARTS({0}, 1, 1)
+              AND COALESCE(orderRow.FechaSolicitud, orderRow.FechaInicio, orderRow.FechaFin) < DATEFROMPARTS({0} + 1, 1, 1)
+            GROUP BY machine.Nombre, module.Nombre
+            ORDER BY COUNT(*) DESC, machine.Nombre, module.Nombre
             """, year).ToListAsync(cancellationToken);
         return new MaintenanceAnalytics(year, years, kpis, byMonth, machineStats,
             Enumerable.Range(0, 24).Select(hour => new HourAnalytics(hour, arrivals.Count(x => x.Hour == hour))).ToList(),
@@ -842,17 +1174,23 @@ public sealed class PieceProjectionReader(SegresDbContext db) : IPieceProjection
                 SELECT DISTINCT m.MaquinaId, m.Nombre AS Machine, p.PiezaId, LTRIM(RTRIM(p.Codigo)) AS Code,
                        p.VidaUtil AS CatalogLife, p.UnidadContador AS CatalogCounterUnit, m.UnidadContador AS MachineCounterUnit,
                        COALESCE(o.FechaFin, o.FechaInicio, o.FechaSolicitud, pm.FechaRegistroUtc) AS ChangeDate,
-                       o.OrdenMantenimientoId AS OrderId, o.ContadorInicial AS CounterStart, o.ContadorFinal AS CounterEnd
+                       o.ReporteOrigen AS ChangeReport, o.OrdenMantenimientoId AS OrderId,
+                       o.ContadorInicial AS CounterStart, o.ContadorFinal AS CounterEnd
                 FROM maintenance.PiezaMantenimiento pm
                 JOIN maintenance.PiezaCatalogo p ON p.PiezaId = pm.PiezaId
                 JOIN maintenance.OrdenMantenimiento o ON o.OrdenMantenimientoId = pm.OrdenMantenimientoId
                 JOIN core.Maquina m ON m.MaquinaId = o.MaquinaId
                 WHERE o.Estado = N'Completado'
                   AND COALESCE(o.FechaFin, o.FechaInicio, o.FechaSolicitud, pm.FechaRegistroUtc) IS NOT NULL
-                  AND o.ContadorInicial IS NOT NULL AND o.ContadorFinal IS NOT NULL
-                  AND o.ContadorInicial >= 0 AND o.ContadorFinal > o.ContadorInicial
                   AND NULLIF(LTRIM(RTRIM(p.Codigo)), N'') IS NOT NULL
                   AND LTRIM(RTRIM(p.Codigo)) NOT IN (N'Win10',N'Tarjetas',N'NO REGISTRO',N'Ninguno',N'Ninguna',N'general',N'750 GOLD',N'-')
+                  AND EXISTS (
+                      SELECT 1
+                      FROM inventory.Repuesto r
+                      JOIN billing.RepuestoFacturable rf ON rf.RepuestoId = r.RepuestoId
+                      WHERE UPPER(LTRIM(RTRIM(r.Codigo))) = UPPER(LTRIM(RTRIM(p.Codigo)))
+                        AND rf.Activo = 1
+                  )
             ),
             Ordered AS (
                 SELECT *,
@@ -884,6 +1222,7 @@ public sealed class PieceProjectionReader(SegresDbContext db) : IPieceProjection
                        AVG(CAST(ValidProduction AS float)) AS AverageLife,
                        STDEVP(CAST(ValidProduction AS float)) AS Deviation,
                        AVG(CASE WHEN ValidProduction IS NOT NULL THEN CAST(DaysBetween AS float) END) AS AverageDays,
+                       STDEVP(CASE WHEN ValidProduction IS NOT NULL THEN CAST(DaysBetween AS float) END) AS DeviationDays,
                        SUM(CASE WHEN ValidProduction IS NOT NULL THEN CAST(ValidProduction AS float) END)
                            / NULLIF(SUM(CASE WHEN ValidProduction IS NOT NULL THEN CAST(DaysBetween AS float) END),0) AS AverageProductionPerDay
                 FROM Classified GROUP BY PiezaId, MaquinaId
@@ -894,18 +1233,12 @@ public sealed class PieceProjectionReader(SegresDbContext db) : IPieceProjection
                        PERCENTILE_CONT(0.5) WITHIN GROUP(ORDER BY ValidProduction) OVER(PARTITION BY PiezaId, MaquinaId) AS MedianProduction
                 FROM Classified WHERE ValidProduction IS NOT NULL
             ),
-            RecentRankedCycles AS (
-                SELECT PiezaId, MaquinaId, ValidProduction, DaysBetween,
-                       ROW_NUMBER() OVER(PARTITION BY PiezaId, MaquinaId ORDER BY ChangeDate DESC, OrderId DESC) AS RecentRank
-                FROM Classified
-                WHERE ValidProduction IS NOT NULL AND DaysBetween > 0
-            ),
             RecentRates AS (
                 SELECT DISTINCT PiezaId, MaquinaId,
                        PERCENTILE_CONT(0.5) WITHIN GROUP(ORDER BY CAST(ValidProduction AS float) / NULLIF(DaysBetween, 0))
                            OVER(PARTITION BY PiezaId, MaquinaId) AS RecentProductionPerDay
-                FROM RecentRankedCycles
-                WHERE RecentRank <= 5
+                FROM Classified
+                WHERE ValidProduction IS NOT NULL AND DaysBetween > 0
             ),
             EventCounts AS (
                 SELECT PiezaId, MaquinaId, COUNT(*) AS ChangeCount
@@ -913,21 +1246,14 @@ public sealed class PieceProjectionReader(SegresDbContext db) : IPieceProjection
             ),
             LatestChange AS (
                 SELECT *, ROW_NUMBER() OVER(PARTITION BY PiezaId, MaquinaId ORDER BY ChangeDate DESC, OrderId DESC) AS RowNum
-                FROM ChangeEvents
-            ),
-            LatestReading AS (
-                SELECT MaquinaId, ContadorFinal AS ReadingCounter,
-                       COALESCE(FechaFin, FechaInicio, FechaSolicitud) AS ReadingDate,
-                       ROW_NUMBER() OVER(PARTITION BY MaquinaId ORDER BY COALESCE(FechaFin, FechaInicio, FechaSolicitud) DESC, OrdenMantenimientoId DESC) AS RowNum
-                FROM maintenance.OrdenMantenimiento
-                WHERE Estado = N'Completado' AND ContadorFinal IS NOT NULL AND ContadorFinal >= 0
-                  AND COALESCE(FechaFin, FechaInicio, FechaSolicitud) IS NOT NULL
+                FROM Ordered
             ),
             Estimate AS (
-                SELECT l.Machine, l.Code, l.MaquinaId, l.PiezaId, l.ChangeDate, l.CounterEnd AS CounterAtChange,
-                       COALESCE(r.ReadingCounter, m.ContadorActual) AS CurrentCounter,
-                       r.ReadingCounter, r.ReadingDate,
-                       s.ValidCycleCount, ec.ChangeCount, s.AverageLife, s.AverageDays, md.MedianDays,
+                SELECT l.Machine, l.Code, l.MaquinaId, l.PiezaId, l.ChangeDate, l.ChangeReport,
+                       l.CounterStart AS CounterStartAtLastChange, l.CounterEnd AS CounterAtLastChange,
+                       CASE WHEN l.PreviousCounter IS NOT NULL AND l.CounterStart >= l.PreviousCounter
+                            THEN l.CounterStart - l.PreviousCounter END AS CounterUsedBetweenChanges,
+                       s.ValidCycleCount, ec.ChangeCount, s.AverageLife, s.AverageDays, s.DeviationDays, md.MedianDays,
                        md.MedianProduction,
                        COALESCE(rr.RecentProductionPerDay, s.AverageProductionPerDay) AS AverageProductionPerDay,
                        s.Deviation,
@@ -938,18 +1264,9 @@ public sealed class PieceProjectionReader(SegresDbContext db) : IPieceProjection
                        CASE WHEN l.CatalogLife > 0
                                  AND NULLIF(UPPER(LTRIM(RTRIM(l.CatalogCounterUnit))), N'') = NULLIF(UPPER(LTRIM(RTRIM(m.UnidadContador))), N'')
                             THEN CAST(l.CatalogLife AS float) ELSE md.MedianProduction END AS ReferenceLife,
-                       CASE
-                           WHEN r.ReadingDate >= l.ChangeDate AND r.ReadingCounter < l.CounterEnd THEN NULL
-                           WHEN r.ReadingDate >= l.ChangeDate
-                                AND r.ReadingCounter >= l.CounterEnd
-                                AND COALESCE(rr.RecentProductionPerDay, s.AverageProductionPerDay) > 0
-                           THEN CAST(r.ReadingCounter - l.CounterEnd AS float)
-                                + COALESCE(rr.RecentProductionPerDay, s.AverageProductionPerDay) * DATEDIFF(DAY, r.ReadingDate, GETDATE())
-                           WHEN r.ReadingDate IS NULL AND m.ContadorActual IS NOT NULL AND m.ContadorActual >= l.CounterEnd
-                           THEN CAST(m.ContadorActual - l.CounterEnd AS float)
-                           WHEN COALESCE(rr.RecentProductionPerDay, s.AverageProductionPerDay) > 0
-                           THEN COALESCE(rr.RecentProductionPerDay, s.AverageProductionPerDay) * DATEDIFF(DAY, l.ChangeDate, GETDATE())
-                           ELSE NULL
+                       CASE WHEN COALESCE(rr.RecentProductionPerDay, s.AverageProductionPerDay) > 0
+                            THEN COALESCE(rr.RecentProductionPerDay, s.AverageProductionPerDay)
+                                 * DATEDIFF(DAY, l.ChangeDate, GETDATE())
                        END AS EstimatedUsage,
                        DATEDIFF(DAY, l.ChangeDate, GETDATE()) AS DaysSinceChange
                 FROM LatestChange l
@@ -958,7 +1275,6 @@ public sealed class PieceProjectionReader(SegresDbContext db) : IPieceProjection
                 LEFT JOIN CycleMedians md ON md.PiezaId = l.PiezaId AND md.MaquinaId = l.MaquinaId
                 LEFT JOIN RecentRates rr ON rr.PiezaId = l.PiezaId AND rr.MaquinaId = l.MaquinaId
                 JOIN EventCounts ec ON ec.PiezaId = l.PiezaId AND ec.MaquinaId = l.MaquinaId
-                LEFT JOIN LatestReading r ON r.MaquinaId = l.MaquinaId AND r.RowNum = 1
                 WHERE l.RowNum = 1
             ),
             Projection AS (
@@ -969,22 +1285,31 @@ public sealed class PieceProjectionReader(SegresDbContext db) : IPieceProjection
                          ELSE DATEADD(DAY, CONVERT(int, CEILING((PreventiveLife - EstimatedUsage) / NULLIF(AverageProductionPerDay,0))), CONVERT(date, GETDATE())) END AS ProductionForecast,
                     CASE WHEN ValidCycleCount < 3 OR MedianDays <= 0 THEN NULL
                          ELSE DATEADD(DAY, CONVERT(int, CEILING(MedianDays * 0.8)), CONVERT(date, ChangeDate)) END AS DurationForecast,
-                    CASE WHEN CurrentCounter IS NULL THEN N'SIN LECTURA DE CONTADOR'
-                         WHEN ReadingDate >= ChangeDate AND ReadingCounter < CounterAtChange THEN N'CONTADOR MENOR AL CAMBIO; REVISAR'
-                         WHEN ReadingDate IS NULL THEN N'CONTADOR SIN FECHA'
-                         WHEN ReadingDate < ChangeDate THEN N'USO ESTIMADO DESDE EL CAMBIO'
-                         WHEN DATEDIFF(DAY, ReadingDate, GETDATE()) > 90 THEN N'LECTURA ANTIGUA; USO EXTRAPOLADO'
-                         ELSE N'LECTURA RECIENTE' END AS DataQuality
+                    CASE WHEN ValidCycleCount < 3 OR ReferenceLife <= 0 OR AverageProductionPerDay <= 0 OR EstimatedUsage IS NULL THEN NULL
+                         WHEN EstimatedUsage >= ReferenceLife THEN CONVERT(date, GETDATE())
+                         ELSE DATEADD(DAY, CONVERT(int, CEILING((ReferenceLife - EstimatedUsage) / NULLIF(AverageProductionPerDay,0))), CONVERT(date, GETDATE())) END AS ProductionChangeForecast,
+                    CASE WHEN ValidCycleCount < 3 OR MedianDays <= 0 THEN NULL
+                         ELSE DATEADD(DAY, CONVERT(int, CEILING(MedianDays)), CONVERT(date, ChangeDate)) END AS DurationChangeForecast,
+                    CASE WHEN AverageProductionPerDay > 0 THEN N'ESTIMACIÓN BASADA EN CICLOS DEL REPUESTO'
+                         ELSE N'SIN RITMO HISTÓRICO DE USO' END AS DataQuality
                 FROM Estimate
             )
-            SELECT Machine, Code, ChangeDate AS LastChange, CurrentCounter,
+            SELECT Machine, Code, ChangeDate AS LastChange, ChangeReport AS LastChangeReport,
+                   CounterStartAtLastChange, CounterAtLastChange, CounterUsedBetweenChanges,
                    PreventiveLife AS UsefulLifeProduction,
                    CASE WHEN EstimatedUsage IS NULL OR EstimatedUsage < 0 THEN NULL ELSE CONVERT(bigint, ROUND(EstimatedUsage,0)) END AS ProductionUsed,
                    UsePercent, CASE WHEN ProductionForecast > DATEADD(YEAR, 1, GETDATE()) THEN NULL ELSE ProductionForecast END AS ProductionForecast,
                    CAST(MedianDays AS decimal(18,2)) AS MedianLifeDays,
                    CASE WHEN DurationForecast > DATEADD(YEAR, 1, GETDATE()) THEN NULL ELSE DurationForecast END AS DurationForecast,
-                   CASE WHEN ReadingDate >= ChangeDate AND ReadingCounter < CounterAtChange THEN N'REVISAR DATOS'
-                        WHEN ValidCycleCount < 3 THEN N'SIN DATOS'
+                   CASE
+                       WHEN ProductionChangeForecast IS NULL THEN CASE WHEN DurationChangeForecast > DATEADD(YEAR, 1, GETDATE()) THEN NULL ELSE DurationChangeForecast END
+                       WHEN DurationChangeForecast IS NULL THEN CASE WHEN ProductionChangeForecast > DATEADD(YEAR, 1, GETDATE()) THEN NULL ELSE ProductionChangeForecast END
+                       WHEN ProductionChangeForecast <= DurationChangeForecast THEN CASE WHEN ProductionChangeForecast > DATEADD(YEAR, 1, GETDATE()) THEN NULL ELSE ProductionChangeForecast END
+                       ELSE CASE WHEN DurationChangeForecast > DATEADD(YEAR, 1, GETDATE()) THEN NULL ELSE DurationChangeForecast END
+                   END AS ExpectedChangeForecast,
+                   CAST(AverageDays AS decimal(18,2)) AS AverageCycleDays,
+                   CAST(DeviationDays * 100.0 / NULLIF(AverageDays,0) AS decimal(10,2)) AS CycleVariabilityPercent,
+                   CASE WHEN ValidCycleCount < 3 THEN N'SIN DATOS'
                         WHEN PreventiveLife IS NULL OR PreventiveLife <= 0 THEN N'SIN CÁLCULO'
                         WHEN EstimatedUsage < 0 THEN N'REVISAR DATOS'
                         WHEN (EstimatedUsage IS NOT NULL AND ReferenceLife > 0 AND EstimatedUsage >= ReferenceLife)
@@ -997,15 +1322,32 @@ public sealed class PieceProjectionReader(SegresDbContext db) : IPieceProjection
                         WHEN GETDATE() >= DurationForecast THEN N'PRÓXIMO'
                         ELSE N'OPERATIVO' END AS DurationState,
                    CASE WHEN ValidCycleCount < 5 THEN CONCAT(N'Inicial (', ValidCycleCount, N' ciclos)')
-                        WHEN Deviation / NULLIF(MedianProduction,0) >= 0.30 THEN N'Baja'
+                        WHEN DeviationDays / NULLIF(AverageDays,0) >= 0.30 THEN N'Baja'
                         WHEN ValidCycleCount < 8 THEN N'Media'
-                        WHEN Deviation / NULLIF(MedianProduction,0) < 0.15 THEN N'Alta'
+                        WHEN DeviationDays / NULLIF(AverageDays,0) < 0.15 THEN N'Alta'
                         ELSE N'Media' END AS Confidence,
-                   ChangeCount, COALESCE(ValidCycleCount,0) AS ValidCycleCount, ReadingDate AS LastCounterReading,
+                   ChangeCount, COALESCE(ValidCycleCount,0) AS ValidCycleCount,
                    CAST(AverageProductionPerDay AS decimal(18,2)) AS AverageProductionPerDay, DataQuality
             FROM Projection
             """;
         var records = await db.Database.SqlQueryRaw<PieceProjection>(sql).ToListAsync(cancellationToken);
+        var today = DateTime.Today;
+        records = records.Select(item =>
+        {
+            var needsHistoryFallback = item.ProductionState.StartsWith("SIN DATOS", StringComparison.OrdinalIgnoreCase)
+                || item.ProductionState.StartsWith("SIN C", StringComparison.OrdinalIgnoreCase)
+                || item.ProductionState.Contains("REVISAR DATOS", StringComparison.OrdinalIgnoreCase);
+            if (!needsHistoryFallback || item.ValidCycleCount < 3 || !item.DurationForecast.HasValue || !item.ExpectedChangeForecast.HasValue)
+                return item;
+
+            var reviewDate = item.DurationForecast.Value.Date;
+            var expectedDate = item.ExpectedChangeForecast.Value.Date;
+            var state = today >= expectedDate ? "URGENTE"
+                : today >= reviewDate ? "CAMBIO YA"
+                : reviewDate <= today.AddDays(30) ? "PRÓXIMO"
+                : "OPERATIVO";
+            return item with { ProductionState = state, DurationState = state };
+        }).ToList();
         var machines = await db.Maquinas.AsNoTracking().Where(x => x.Activa).OrderBy(x => x.Nombre)
             .Select(x => x.Nombre).ToListAsync(cancellationToken);
         if (!string.IsNullOrWhiteSpace(search))
@@ -1034,14 +1376,54 @@ public sealed class PieceProjectionReader(SegresDbContext db) : IPieceProjection
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             records = records.Where(x => selectedMachines.Contains(x.Machine)).ToList();
         }
-        records = records.OrderBy(x => x.ProductionForecast ?? x.DurationForecast ?? DateTime.MaxValue)
+        records = records.OrderBy(x => x.ExpectedChangeForecast ?? x.ProductionForecast ?? x.DurationForecast ?? DateTime.MaxValue)
             .ThenBy(x => x.Machine).ThenBy(x => x.Code).ToList();
+        static bool HasPredictableProjection(PieceProjection item) =>
+            item.ValidCycleCount >= 3 && item.ExpectedChangeForecast.HasValue &&
+            !item.ProductionState.Contains("REVISAR", StringComparison.OrdinalIgnoreCase);
+        static (string Code, string Title, string Explanation) ProjectionIssue(PieceProjection item)
+        {
+            if (item.ProductionState.Contains("REVISAR", StringComparison.OrdinalIgnoreCase))
+                return ("counter-review", "Contadores del ciclo inconsistentes", "El contador inicial del cambio es menor que el contador final del cambio anterior; se excluye ese ciclo de la proyección.");
+            if (item.ValidCycleCount < 3)
+                return ("history", "Historial insuficiente", "Se necesitan al menos 3 ciclos válidos. Cada ciclo requiere cambios consecutivos con fechas y contadores crecientes; los valores atípicos se descartan.");
+            if ((item.UsefulLifeProduction is null or <= 0) && !item.ExpectedChangeForecast.HasValue)
+                return ("life-reference", "Sin vida útil de referencia", "No hay vida útil compatible con el contador ni historial suficiente para estimar la fecha del próximo cambio.");
+            return ("usage-rate", "Sin ritmo de uso calculable", "El historial no permite calcular una fecha por producción ni una duración típica del ciclo.");
+        }
+        var unprojected = records.Where(item => !HasPredictableProjection(item))
+            .Select(item => new { Item = item, Issue = ProjectionIssue(item) }).ToList();
+        var projectionIssues = unprojected.GroupBy(x => x.Issue.Code)
+            .Select(group => new PieceProjectionIssue(group.Key, group.First().Issue.Title, group.First().Issue.Explanation,
+                group.Count(), group.OrderBy(x => x.Item.Machine).ThenBy(x => x.Item.Code).Take(10)
+                    .Select(x => new PieceProjectionIssueExample(x.Item.Machine, x.Item.Code, x.Item.ChangeCount, x.Item.ValidCycleCount)).ToList()))
+            .OrderByDescending(x => x.Count).ToList();
+        static string PriorityGroup(string state)
+        {
+            if (state.Contains("URGENTE", StringComparison.OrdinalIgnoreCase)) return "overdue";
+            if (state.Contains("CAMBIO YA", StringComparison.OrdinalIgnoreCase)) return "now";
+            return state.StartsWith("PR", StringComparison.OrdinalIgnoreCase) ? "next" : "";
+        }
+        var priorityExamples = records.Select(item => new
+            {
+                Item = item,
+                ForecastDate = item.ProductionForecast.HasValue && item.DurationForecast.HasValue
+                    ? (item.ProductionForecast.Value <= item.DurationForecast.Value ? item.ProductionForecast : item.DurationForecast)
+                    : item.ProductionForecast ?? item.DurationForecast
+            })
+            .Where(x => PriorityGroup(x.Item.ProductionState).Length > 0)
+            .GroupBy(x => PriorityGroup(x.Item.ProductionState))
+            .SelectMany(group => group.OrderBy(x => x.ForecastDate ?? DateTime.MaxValue).ThenBy(x => x.Item.Machine).ThenBy(x => x.Item.Code).Take(8)
+                .Select(x => new PiecePriorityExample(x.Item.Machine, x.Item.Code, group.Key, x.ForecastDate,
+                    x.Item.LastChange, x.Item.UsePercent)))
+            .ToList();
         var statusCounts = records.GroupBy(x => x.ProductionState).OrderBy(x => x.Key)
             .Select(x => new PieceStatusCount(x.Key, x.Count())).ToList();
         var summary = new PieceProjectionSummary(records.Count,
+            records.Count(HasPredictableProjection),
             records.Count(x => x.ProductionState is "URGENTE" or "CAMBIO YA"),
-            records.Count(x => x.ProductionState == "PRÓXIMO"),
-            records.Count(x => x.ProductionState == "OPERATIVO"),
+            records.Count(x => x.ProductionState.StartsWith("PR", StringComparison.OrdinalIgnoreCase)),
+            records.Count(x => x.ProductionState.StartsWith("OPERATIV", StringComparison.OrdinalIgnoreCase)),
             records.Count(x => x.ProductionState is "SIN DATOS" or "SIN CÁLCULO" or "REVISAR DATOS"),
             records.Sum(x => x.ChangeCount), records.Sum(x => x.ValidCycleCount), statusCounts,
             records.Where(x => x.UsePercent is not null && x.ValidCycleCount >= 3)
@@ -1058,7 +1440,7 @@ public sealed class PieceProjectionReader(SegresDbContext db) : IPieceProjection
                 .OrderBy(x => x.ForecastDate)
                 .Take(8)
                 .Select(x => new PieceForecastItem(x.Item.Machine, x.Item.Code, x.ForecastDate!.Value, x.Item.ProductionState))
-                .ToList(), machines);
+                .ToList(), projectionIssues, priorityExamples, machines);
         var items = records.Skip((page - 1) * pageSize).Take(pageSize).ToList();
         return new PieceProjectionPage(items, page, pageSize, records.Count, summary);
     }
@@ -1069,7 +1451,8 @@ public sealed class PieceProjectionReader(SegresDbContext db) : IPieceProjection
             WITH Events AS (
                 SELECT DISTINCT m.MaquinaId, p.PiezaId,
                        CONVERT(date, COALESCE(o.FechaFin, o.FechaInicio, o.FechaSolicitud, pm.FechaRegistroUtc)) AS ChangeDate,
-                       o.OrdenMantenimientoId AS OrderId
+                       o.ReporteOrigen AS Report, o.OrdenMantenimientoId AS OrderId,
+                       o.ContadorInicial AS CounterStart, o.ContadorFinal AS CounterEnd
                 FROM maintenance.PiezaMantenimiento pm
                 JOIN maintenance.PiezaCatalogo p ON p.PiezaId = pm.PiezaId
                 JOIN maintenance.OrdenMantenimiento o ON o.OrdenMantenimientoId = pm.OrdenMantenimientoId
@@ -1078,17 +1461,28 @@ public sealed class PieceProjectionReader(SegresDbContext db) : IPieceProjection
                   AND LTRIM(RTRIM(m.Nombre)) = {0}
                   AND LTRIM(RTRIM(p.Codigo)) = {1}
                   AND COALESCE(o.FechaFin, o.FechaInicio, o.FechaSolicitud, pm.FechaRegistroUtc) IS NOT NULL
+                  AND EXISTS (
+                      SELECT 1
+                      FROM inventory.Repuesto r
+                      JOIN billing.RepuestoFacturable rf ON rf.RepuestoId = r.RepuestoId
+                      WHERE UPPER(LTRIM(RTRIM(r.Codigo))) = UPPER(LTRIM(RTRIM(p.Codigo)))
+                        AND rf.Activo = 1
+                  )
             ),
             OrderedEvents AS (
-                SELECT *, LAG(ChangeDate) OVER(PARTITION BY MaquinaId, PiezaId ORDER BY ChangeDate, OrderId) AS PreviousChangeDate
+                SELECT *,
+                       LAG(ChangeDate) OVER(PARTITION BY MaquinaId, PiezaId ORDER BY ChangeDate, OrderId) AS PreviousChangeDate,
+                       LAG(CounterEnd) OVER(PARTITION BY MaquinaId, PiezaId ORDER BY ChangeDate, OrderId) AS PreviousCounterEnd
                 FROM Events
             )
-            SELECT ROW_NUMBER() OVER(ORDER BY ChangeDate DESC, OrderId DESC) AS ChangeId,
-                   ChangeDate,
-                   CASE WHEN PreviousChangeDate IS NULL THEN NULL
-                        ELSE DATEDIFF(day, PreviousChangeDate, ChangeDate) END AS DaysSincePreviousChange
-            FROM OrderedEvents
-            ORDER BY ChangeDate DESC, OrderId DESC
+            SELECT ROW_NUMBER() OVER(ORDER BY event.ChangeDate DESC, event.OrderId DESC) AS ChangeId,
+                   event.Report, event.ChangeDate, event.CounterStart, event.CounterEnd,
+                   CASE WHEN event.PreviousCounterEnd IS NOT NULL AND event.CounterStart >= event.PreviousCounterEnd
+                        THEN event.CounterStart - event.PreviousCounterEnd END AS CounterUsedSincePreviousChange,
+                   CASE WHEN event.PreviousChangeDate IS NULL THEN NULL
+                        ELSE DATEDIFF(day, event.PreviousChangeDate, event.ChangeDate) END AS DaysSincePreviousChange
+            FROM OrderedEvents AS event
+            ORDER BY event.ChangeDate DESC, event.OrderId DESC
             """;
         return await db.Database.SqlQueryRaw<PieceChangeHistoryItem>(sql, machine.Trim(), code.Trim()).ToListAsync(cancellationToken);
     }

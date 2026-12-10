@@ -30,7 +30,16 @@ public sealed record MaintenanceImportPreviewRow(
     string Operation,
     bool CanImport,
     IReadOnlyList<string> Errors,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<MaintenanceImportModuleReview> UnrecognizedModules);
+
+public sealed record MaintenanceImportModuleOption(int ModuleId, string Name);
+
+public sealed record MaintenanceImportModuleReview(
+    string DetectedName,
+    IReadOnlyList<MaintenanceImportModuleOption> Options);
+
+public sealed record MaintenanceImportModuleCorrection(int RowNumber, string DetectedName, int ModuleId);
 
 public sealed record MaintenanceImportPreview(
     IReadOnlyList<MaintenanceImportPreviewRow> Rows,
@@ -45,5 +54,6 @@ public sealed record MaintenanceImportResult(int AddedRows, int UpdatedRows, Mai
 public interface IMaintenanceImportReader
 {
     Task<MaintenanceImportPreview> PreviewAsync(IReadOnlyList<MaintenanceImportInputRow> rows, CancellationToken cancellationToken);
-    Task<MaintenanceImportResult> ImportAsync(IReadOnlyList<MaintenanceImportInputRow> rows, int userId, CancellationToken cancellationToken);
+    Task<MaintenanceImportResult> ImportAsync(IReadOnlyList<MaintenanceImportInputRow> rows,
+        IReadOnlyList<MaintenanceImportModuleCorrection> moduleCorrections, int userId, CancellationToken cancellationToken);
 }

@@ -16,6 +16,7 @@ const groups: { title: string; codes: string[] }[] = [
   { title: 'Operaciones y gráficas', codes: ['operaciones.view', 'graficas.view'] },
   { title: 'Facturación y calendario', codes: ['facturacion.view', 'calendario.view'] },
   { title: 'Inventario y costos', codes: ['inventario.view', 'costos.view'] },
+  { title: 'Turnos y cobertura', codes: ['turnos.manage'] },
   { title: 'Catálogos', codes: ['catalogos.manage'] },
 ];
 
@@ -38,6 +39,7 @@ const permissionLabels: Record<string, string> = {
   'inventario.view': 'Consultar inventario',
   'costos.view': 'Consultar costos',
   'catalogos.manage': 'Administrar feriados, sedes y módulos',
+  'turnos.manage': 'Administrar horarios y cobertura de operadores',
 };
 
 export default function UsersAdministrationPage({ canManageRoles, currentUserId }: { canManageRoles: boolean; currentUserId: string }) {

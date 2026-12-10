@@ -34,6 +34,6 @@ public static class PermissionCatalog
         "mantenimientos.view", "mantenimientos.create", "mantenimientos.edit", "mantenimientos.delete", "mantenimientos.import",
         "maquinas.view", "maquinas.create", "maquinas.edit",
         "inventario.view", "costos.view", "operaciones.view", "graficas.view", "facturacion.view", "calendario.view",
-        "users.manage", "roles.manage", "catalogos.manage"
+        "users.manage", "roles.manage", "catalogos.manage", "turnos.manage"
     ];
 }

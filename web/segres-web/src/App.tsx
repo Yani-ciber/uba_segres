@@ -1,8 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
+import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import {
   Activity, ArrowDownToLine, ArrowUpRight, Bell, Boxes, CalendarDays, ChartNoAxesCombined,
-  ChevronDown, CircleHelp, ClipboardList, Command, FileSpreadsheet, FileText, Gauge, LogOut, Menu, Search, Settings2, UserCog, Wrench, X,
+  ChevronDown, CircleHelp, ClipboardCheck, ClipboardList, Clock3, Command, FileSpreadsheet, FileText, Gauge, LogOut, Menu, Puzzle, Search, Settings2, Target, UserCog, Wrench, X,
 } from 'lucide-react';
 import MachinesPage from './pages/MachinesPage';
 import LoginPage from './pages/LoginPage';
@@ -16,24 +16,39 @@ import CalendarPage from './pages/CalendarPage';
 import InventoryPage from './pages/InventoryPage';
 import InvoicesPage from './pages/InvoicesPage';
 import OperationsPage from './pages/OperationsPage';
+import ProviderPlanPage from './pages/ProviderPlanPage';
+import ShiftCoveragePage from './pages/ShiftCoveragePage';
+import MachineModulesPage from './pages/MachineModulesPage';
+import MachineModulesAdminPage from './pages/MachineModulesAdminPage';
 import './Overview.css';
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
+const OkrPage = lazy(() => import('./pages/OkrPage'));
 
 type AuthUser = { id: string; username: string; displayName: string; role: string; mustChangePassword: boolean; canReviewRegistrations: boolean; permissions: string[] };
 
-const navigationPermissions: Record<string, string> = { '/': 'dashboard.view', '/mantenimientos': 'mantenimientos.view', '/mantenimientos/importar': 'mantenimientos.import', '/operaciones': 'operaciones.view', '/maquinas': 'maquinas.view', '/analitica': 'graficas.view', '/facturas': 'facturacion.view', '/calendario': 'calendario.view', '/administracion/usuarios': 'users.manage', '/administracion/catalogos': 'catalogos.manage' };
+const navigationPermissions: Record<string, string> = { '/': 'dashboard.view', '/mantenimientos': 'mantenimientos.view', '/mantenimientos/importar': 'mantenimientos.import', '/operaciones': 'operaciones.view', '/maquinas': 'maquinas.view', '/modulos': 'maquinas.view', '/analitica': 'graficas.view', '/okr': 'graficas.view', '/facturas': 'facturacion.view', '/calendario': 'calendario.view', '/proveedor': 'catalogos.manage', '/turnos': 'turnos.manage', '/administracion/usuarios': 'users.manage', '/administracion/catalogos': 'catalogos.manage', '/administracion/modulos-maquina': 'maquinas.edit' };
 
 const navigation = [
   { label: 'Resumen', to: '/', icon: Gauge },
   { label: 'Mantenimientos', to: '/mantenimientos', icon: Wrench },
   { label: 'Carga masiva', to: '/mantenimientos/importar', icon: FileSpreadsheet },
   { label: 'Operaciones', to: '/operaciones', icon: Activity },
+  { label: 'OKR', to: '/okr', icon: Target },
+  { label: 'Módulos', to: '/modulos', icon: Puzzle },
   { label: 'Máquinas', to: '/maquinas', icon: Boxes },
   { label: 'Gráficas', to: '/analitica', icon: Activity },
   { label: 'Facturación', to: '/facturas', icon: FileText },
   { label: 'Calendario', to: '/calendario', icon: CalendarDays },
+  { label: 'Plan proveedor', to: '/proveedor', icon: ClipboardCheck },
+  { label: 'Turnos y cobertura', to: '/turnos', icon: Clock3 },
   { label: 'Usuarios y permisos', to: '/administracion/usuarios', icon: UserCog },
   { label: 'Catálogos', to: '/administracion/catalogos', icon: Settings2 },
+];
+
+const navigationGroups = [
+  { key: 'operacion', label: 'Operaci\u00f3n', icon: Wrench, paths: ['/mantenimientos', '/mantenimientos/importar', '/operaciones', '/maquinas', '/modulos'] },
+  { key: 'seguimiento', label: 'Seguimiento', icon: ChartNoAxesCombined, paths: ['/okr', '/analitica', '/facturas', '/calendario'] },
+  { key: 'planificacion', label: 'Planificaci\u00f3n', icon: ClipboardCheck, paths: ['/proveedor', '/turnos'] },
 ];
 
 function Overview({ canImport }: { canImport: boolean }) {
@@ -65,7 +80,12 @@ function Overview({ canImport }: { canImport: boolean }) {
 }
 
 export default function App() {
+  const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [administrationOpen, setAdministrationOpen] = useState(location.pathname.startsWith('/administracion/'));
+  const [openNavigationGroups, setOpenNavigationGroups] = useState<Record<string, boolean>>(() => Object.fromEntries(
+    navigationGroups.map(group => [group.key, group.paths.some(path => location.pathname === path || location.pathname.startsWith(`${path}/`))])
+  ));
   const [user, setUser] = useState<AuthUser | null>(null);
   const [pendingRegistrations, setPendingRegistrations] = useState(0);
   const [authReady, setAuthReady] = useState(false);
@@ -75,10 +95,16 @@ export default function App() {
   const hasPermission = (permission: string) => user?.permissions.includes(permission) ?? false;
   const canManage = hasPermission('users.manage');
   const canManageRoles = hasPermission('roles.manage');
+  const canEditMachines = hasPermission('maquinas.edit');
   const canImport = hasPermission('mantenimientos.import');
   const canCreateMaintenance = hasPermission('mantenimientos.create');
   const canEditMaintenance = hasPermission('mantenimientos.edit');
   const canDeleteMaintenance = hasPermission('mantenimientos.delete');
+  useEffect(() => {
+    const activeGroup = navigationGroups.find(group => group.paths.some(path => location.pathname === path || location.pathname.startsWith(`${path}/`)));
+    if (activeGroup) setOpenNavigationGroups(current => ({ ...current, [activeGroup.key]: true }));
+    if (location.pathname.startsWith('/administracion/')) setAdministrationOpen(true);
+  }, [location.pathname]);
   const refreshPendingRegistrations = useCallback(async () => {
     if (!user?.canReviewRegistrations) { setPendingRegistrations(0); return; }
     try {
@@ -123,11 +149,48 @@ export default function App() {
       <div className="brand"><span className="brand-mark"><Activity size={21}/></span><span><strong>SEGRES</strong><small>GESTIÓN DE MANTENIMIENTO</small></span><button className="close-menu" onClick={close} aria-label="Cerrar menú"><X size={19}/></button></div>
       <div className="workspace-label">PLANTA PRINCIPAL <ChevronDown size={14}/></div>
       <p className="nav-label">MENÚ PRINCIPAL</p>
-      <nav className="main-nav">{navigation.filter(item => hasPermission(navigationPermissions[item.to] ?? '')).map(({ label, to, icon: Icon }) => <NavLink key={to} to={to} onClick={close} className={({ isActive }) => `nav-link ${isActive ? 'nav-active' : ''}`} end={to === '/'}><Icon size={18}/><span>{label}</span>{label === 'Inventario' && <span className="nav-dot"/>}</NavLink>)}</nav>
+      <nav className="main-nav">
+        {navigation.filter(item => item.to === '/' && hasPermission(navigationPermissions[item.to] ?? '')).map(({ label, to, icon: Icon }) => <NavLink key={to} to={to} onClick={close} className={({ isActive }) => `nav-link ${isActive ? 'nav-active' : ''}`} end><Icon size={18}/><span>{label}</span></NavLink>)}
+        {navigationGroups.map(group => {
+          const items = navigation.filter(item => group.paths.includes(item.to) && hasPermission(navigationPermissions[item.to] ?? ''));
+          if (!items.length) return null;
+          const open = openNavigationGroups[group.key] ?? false;
+          const active = group.paths.some(path => location.pathname === path || location.pathname.startsWith(`${path}/`));
+          const GroupIcon = group.icon;
+          return <div className={`nav-group ${active ? 'nav-group-active' : ''}`} key={group.key}>
+            <button type="button" className={`nav-link nav-group-toggle ${active ? 'nav-active' : ''}`} aria-expanded={open} onClick={() => setOpenNavigationGroups(current => ({ ...current, [group.key]: !open }))}>
+              <GroupIcon size={18}/><span>{group.label}</span><ChevronDown size={15} className={`nav-group-chevron ${open ? 'is-open' : ''}`}/>
+            </button>
+            {open && <div className="nav-submenu">{items.map(({ label, to, icon: Icon }) => <NavLink key={to} to={to} onClick={close} className={({ isActive }) => `nav-link nav-sub-link ${isActive ? 'nav-active' : ''}`}><Icon size={16}/><span>{label}</span></NavLink>)}</div>}
+          </div>;
+        })}
+        {(canManage || hasPermission('catalogos.manage') || canEditMachines) && <div className={`nav-group ${location.pathname.startsWith('/administracion/') ? 'nav-group-active' : ''}`}>
+          <button type="button" className={`nav-link nav-group-toggle ${location.pathname.startsWith('/administracion/') ? 'nav-active' : ''}`} aria-expanded={administrationOpen} onClick={() => setAdministrationOpen(open => !open)}><Settings2 size={18}/><span>Administración</span><ChevronDown size={15} className={`nav-group-chevron ${administrationOpen ? 'is-open' : ''}`}/></button>
+          {administrationOpen && <div className="nav-submenu">{canManage && <NavLink to="/administracion/usuarios" onClick={close} className={({ isActive }) => `nav-link nav-sub-link ${isActive ? 'nav-active' : ''}`}><UserCog size={16}/><span>Usuarios y permisos</span></NavLink>}{hasPermission('catalogos.manage') && <NavLink to="/administracion/catalogos" onClick={close} className={({ isActive }) => `nav-link nav-sub-link ${isActive ? 'nav-active' : ''}`}><ClipboardList size={16}/><span>Catálogos</span></NavLink>}{canEditMachines && <NavLink to="/administracion/modulos-maquina" onClick={close} className={({ isActive }) => `nav-link nav-sub-link ${isActive ? 'nav-active' : ''}`}><Puzzle size={16}/><span>Administrar módulos</span></NavLink>}</div>}
+        </div>}
+      </nav>
       <div className="sidebar-footer"><button className="help-link"><CircleHelp size={17}/> Centro de ayuda <ArrowUpRight size={14}/></button><div className="user-card"><button className="avatar profile-avatar" aria-label="Cambiar foto de perfil" onClick={() => setAccountOpen(true)}><span>{user.displayName.slice(0, 1).toUpperCase()}</span>{!photoFailed && <img key={`sidebar-${user.id}-${photoRevision}`} src={`/api/auth/profile-photo?v=${photoRevision}`} alt="" onError={() => setPhotoFailed(true)}/>}</button><button className="user-details-button" onClick={() => setAccountOpen(true)}><strong>{user.displayName}</strong><small>{user.role}</small></button><button aria-label="Cerrar sesión" title="Cerrar sesión" onClick={logout}><LogOut size={16}/></button></div></div>
     </aside>
     <main className="main-area"><header className="topbar"><button className="mobile-menu" onClick={() => setMobileOpen(true)} aria-label="Abrir menú"><Menu/></button><div className="breadcrumbs"><span>SEGRES</span><span className="crumb-sep">/</span><strong>Gestión de mantenimiento</strong></div><div className="top-actions"><label className="global-search"><Search size={16}/><input placeholder="Buscar en el sistema" aria-label="Buscar en el sistema"/><kbd>⌘ K</kbd></label><button className="icon-button notification-button" aria-label={pendingRegistrations ? `Notificaciones: ${pendingRegistrations} solicitudes de registro pendientes` : 'Notificaciones'} title={pendingRegistrations ? `${pendingRegistrations} solicitudes de registro pendientes` : 'Sin notificaciones pendientes'} onClick={() => { void refreshPendingRegistrations(); setAccountOpen(true); }}><Bell size={18}/>{pendingRegistrations > 0 && <span className="notification-count">{pendingRegistrations > 9 ? '9+' : pendingRegistrations}</span>}</button><div className="profile-divider"/><button className="profile profile-button" onClick={() => setAccountOpen(true)}><span className="avatar avatar-light profile-avatar"><span>{user.displayName.slice(0, 1).toUpperCase()}</span>{!photoFailed && <img key={`header-${user.id}-${photoRevision}`} src={`/api/auth/profile-photo?v=${photoRevision}`} alt="" onError={() => setPhotoFailed(true)}/>}</span><span><strong>{user.displayName}</strong><small>{user.role}</small></span></button></div></header>
-      <div className="page-content"><Routes><Route path="/" element={<Overview canImport={canImport}/>}/><Route path="/maquinas" element={hasPermission('maquinas.view') ? <MachinesPage canCreate={hasPermission('maquinas.create')} canEdit={hasPermission('maquinas.edit')}/> : <Navigate to="/" replace/>}/><Route path="/mantenimientos" element={hasPermission('mantenimientos.view') ? <MaintenancesPage canCreate={canCreateMaintenance} canEdit={canEditMaintenance} canDelete={canDeleteMaintenance}/> : <Navigate to="/" replace/>}/><Route path="/mantenimientos/importar" element={canImport ? <MaintenanceImportPage/> : <Navigate to="/" replace/>}/><Route path="/operaciones" element={hasPermission('operaciones.view') ? <OperationsPage/> : <Navigate to="/" replace/>}/><Route path="/inventario" element={hasPermission('inventario.view') ? <InventoryPage/> : <Navigate to="/" replace/>}/><Route path="/costos" element={hasPermission('costos.view') ? <CostsPage/> : <Navigate to="/" replace/>}/><Route path="/facturas" element={hasPermission('facturacion.view') ? <InvoicesPage/> : <Navigate to="/" replace/>}/><Route path="/analitica" element={hasPermission('graficas.view') ? <Suspense fallback={<div className="panel">Cargando gráficas…</div>}><AnalyticsPage/></Suspense> : <Navigate to="/" replace/>}/><Route path="/calendario" element={hasPermission('calendario.view') ? <CalendarPage/> : <Navigate to="/" replace/>}/><Route path="/administracion/usuarios" element={canManage ? <UsersAdministrationPage canManageRoles={canManageRoles} currentUserId={user.id}/> : <Navigate to="/" replace/>}/><Route path="/administracion/catalogos" element={hasPermission('catalogos.manage') ? <CatalogsPage/> : <Navigate to="/" replace/>}/></Routes><footer className="page-footer"><span>SEGRES · Sistema integral de gestión</span><span>Entorno de modernización · v2.0</span></footer></div>
+      <div className="page-content"><Routes>
+        <Route path="/" element={<Overview canImport={canImport}/>}/>
+        <Route path="/maquinas" element={hasPermission('maquinas.view') ? <MachinesPage canCreate={hasPermission('maquinas.create')} canEdit={hasPermission('maquinas.edit')}/> : <Navigate to="/" replace/>}/>
+        <Route path="/modulos" element={hasPermission('maquinas.view') ? <MachineModulesPage/> : <Navigate to="/" replace/>}/>
+        <Route path="/mantenimientos" element={hasPermission('mantenimientos.view') ? <MaintenancesPage canCreate={canCreateMaintenance} canEdit={canEditMaintenance} canDelete={canDeleteMaintenance}/> : <Navigate to="/" replace/>}/>
+        <Route path="/mantenimientos/importar" element={canImport ? <MaintenanceImportPage/> : <Navigate to="/" replace/>}/>
+        <Route path="/operaciones" element={hasPermission('operaciones.view') ? <OperationsPage/> : <Navigate to="/" replace/>}/>
+        <Route path="/inventario" element={hasPermission('inventario.view') ? <InventoryPage/> : <Navigate to="/" replace/>}/>
+        <Route path="/costos" element={hasPermission('costos.view') ? <CostsPage/> : <Navigate to="/" replace/>}/>
+        <Route path="/facturas" element={hasPermission('facturacion.view') ? <InvoicesPage/> : <Navigate to="/" replace/>}/>
+        <Route path="/analitica" element={hasPermission('graficas.view') ? <Suspense fallback={<div className="panel">Cargando gráficas…</div>}><AnalyticsPage/></Suspense> : <Navigate to="/" replace/>}/>
+        <Route path="/okr" element={hasPermission('graficas.view') ? <Suspense fallback={<div className="panel">Cargando OKR…</div>}><OkrPage/></Suspense> : <Navigate to="/" replace/>}/>
+        <Route path="/calendario" element={hasPermission('calendario.view') ? <CalendarPage/> : <Navigate to="/" replace/>}/>
+        <Route path="/proveedor" element={hasPermission('catalogos.manage') ? <ProviderPlanPage/> : <Navigate to="/" replace/>}/>
+        <Route path="/turnos" element={hasPermission('turnos.manage') ? <ShiftCoveragePage/> : <Navigate to="/" replace/>}/>
+        <Route path="/administracion/usuarios" element={canManage ? <UsersAdministrationPage canManageRoles={canManageRoles} currentUserId={user.id}/> : <Navigate to="/" replace/>}/>
+        <Route path="/administracion/catalogos" element={hasPermission('catalogos.manage') ? <CatalogsPage/> : <Navigate to="/" replace/>}/>
+        <Route path="/administracion/modulos-maquina" element={canEditMachines ? <MachineModulesAdminPage/> : <Navigate to="/" replace/>}/>
+      </Routes><footer className="page-footer"><span>SEGRES · Sistema integral de gestión</span><span>Entorno de modernización · v2.0</span></footer></div>
     </main>
     {accountOpen && <AccountDialog onClose={() => setAccountOpen(false)} onPhotoUpdated={() => { setPhotoFailed(false); setPhotoRevision(value => value + 1); }} onPasswordChanged={() => { setUser(current => current ? { ...current, mustChangePassword: false } : current); setAccountOpen(false); }} canReviewRegistrations={user.canReviewRegistrations} mustChangePassword={user.mustChangePassword}/>}
   </div>;

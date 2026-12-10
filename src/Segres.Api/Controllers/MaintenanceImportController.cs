@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using ClosedXML.Excel;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
@@ -83,14 +84,27 @@ public sealed class MaintenanceImportController(IMaintenanceImportReader importe
     [HttpPost("confirmar")]
     [ValidateAntiForgeryToken]
     [RequestSizeLimit(MaxFileBytes)]
-    public async Task<ActionResult<MaintenanceImportResult>> Confirm([FromForm] IFormFile? archivo, CancellationToken cancellationToken)
+    public async Task<ActionResult<MaintenanceImportResult>> Confirm([FromForm] IFormFile? archivo,
+        [FromForm] string? moduleCorrections, CancellationToken cancellationToken)
     {
         if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)) return Unauthorized();
         var parsed = await ReadRowsAsync(archivo, cancellationToken);
         if (parsed.Error is not null) return BadRequest(new ProblemDetails { Status = 400, Title = parsed.Error });
+        IReadOnlyList<MaintenanceImportModuleCorrection> corrections;
         try
         {
-            var result = await importer.ImportAsync(parsed.Rows, userId, cancellationToken);
+            corrections = string.IsNullOrWhiteSpace(moduleCorrections)
+                ? []
+                : JsonSerializer.Deserialize<List<MaintenanceImportModuleCorrection>>(
+                    moduleCorrections, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [];
+        }
+        catch (JsonException)
+        {
+            return BadRequest(new ProblemDetails { Status = 400, Title = "Las correcciones de módulos tienen un formato no válido." });
+        }
+        try
+        {
+            var result = await importer.ImportAsync(parsed.Rows, corrections, userId, cancellationToken);
             return Ok(result);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
