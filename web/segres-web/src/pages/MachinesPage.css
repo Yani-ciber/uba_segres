@@ -4,7 +4,7 @@
 .machine-icon-action:focus-visible{outline:2px solid #328a80;outline-offset:2px}
 .machine-icon-action.machine-deactivate-action:hover{border-color:#f0d9d6;background:#fff7f5;color:#b35449}
 .machine-icon-action.machine-activate-action:hover{border-color:#d3e8dc;background:#f2faf5;color:#39815c}
-.machine-counter-unit{display:inline-block;color:#8795a2;font-size:11px}
+.machine-counter-unit{display:inline-block;margin-left:4px;color:#8795a2;font-size:11px}
 .machine-action-error{margin-bottom:10px}
 .machine-status-dialog{width:min(100%,390px);padding:24px;border:1px solid #e4ebef;border-radius:13px;background:#fff;box-shadow:0 22px 70px #0c203640;text-align:center}
 .machine-status-dialog-icon{width:45px;height:45px;margin:0 auto 12px;display:grid;place-items:center;border-radius:12px}

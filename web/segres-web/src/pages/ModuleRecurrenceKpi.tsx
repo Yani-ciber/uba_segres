@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Search, Target } from 'lucide-react';
+import { AlertCircle, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Download, Search, Target } from 'lucide-react';
 import type { EChartsOption } from 'echarts';
 import EChart from '../components/EChart';
 import './OkrPage.css';
@@ -65,6 +65,22 @@ export default function ModuleRecurrenceKpi() {
   const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
   useEffect(() => setPage(1), [throughMonth, maintenanceType, machine, search]);
 
+  const exportCsv = () => {
+    const quote = (value: string | number) => `"${String(value).replaceAll('"', '""')}"`;
+    const csvRows: (string | number)[][] = [
+      ['MAQUINA', 'MODULO', `VECES REGISTRADO ${baselineYear}`, `VECES REGISTRADO ${comparisonYear}`, 'VARIACION'],
+      ...filtered.map(row => [row.machine, row.module, row.baselineCount, row.comparisonCount, row.change]),
+      ['TOTAL', `${filtered.length} combinaciones`, filteredTotals.baseline, filteredTotals.comparison, filteredTotals.change],
+    ];
+    const content = '\uFEFF' + csvRows.map(row => row.map(quote).join(';')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `detalle-modulos-${baselineYear}-${comparisonYear}-hasta-${months[throughMonth - 1].toLowerCase()}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   const chartRows = filtered.slice(0, 8);
   const chart = useMemo<EChartsOption>(() => ({
     color: ['#8095ad', '#18877e'],
@@ -118,7 +134,7 @@ export default function ModuleRecurrenceKpi() {
 
     <section className="panel okr-machine-panel okr-module-results">
       <div className="panel-heading"><div><h2>Detalle por máquina y módulo</h2><p className="muted">Cantidad de veces que se registró cada módulo; ordenado por los registros de {comparisonYear}.</p></div>
-        <div className="okr-filters okr-module-filters"><label><span>Buscar máquina o módulo</span><div className="input-with-icon"><Search size={14}/><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Escribe para filtrar"/></div></label><label><span>Máquina</span><select value={machine} onChange={event => setMachine(event.target.value)}><option value="">Todas las máquinas</option>{machines.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></div>
+        <div className="okr-filters okr-module-filters"><label><span>Buscar máquina o módulo</span><div className="input-with-icon"><Search size={14}/><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Escribe para filtrar"/></div></label><label><span>Máquina</span><select value={machine} onChange={event => setMachine(event.target.value)}><option value="">Todas las máquinas</option>{machines.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><button type="button" className="button button-quiet okr-module-export" onClick={exportCsv} disabled={loading || filtered.length === 0}><Download size={15}/>Descargar CSV</button></div>
       </div>
       <div className="table-scroll"><table className="data-table okr-machine-table okr-module-results-table"><thead><tr><th>MÁQUINA</th><th>MÓDULO</th><th>VECES REGISTRADO · {baselineYear}</th><th>VECES REGISTRADO · {comparisonYear}</th><th>VARIACIÓN</th></tr></thead><tbody>
         {loading ? <tr><td colSpan={5}><div className="skeleton"/></td></tr> : visible.length ? visible.map(row => <tr key={`${row.machineId}-${row.moduleId}`}><td><strong className="table-primary">{row.machine}</strong></td><td>{row.module}</td><td>{number(row.baselineCount)}</td><td>{number(row.comparisonCount)}</td><td><span className={`okr-delta ${row.change < 0 ? 'okr-delta-good' : row.change > 0 ? 'okr-delta-bad' : ''}`}>{row.change > 0 ? `+${number(row.change)}` : number(row.change)}</span></td></tr>) : <tr><td colSpan={5}><div className="empty-table"><strong>{filtered.length === 0 && (data?.machineModules.length ?? 0) > 0 ? 'No hay coincidencias para estos filtros' : 'No se encontraron módulos registrados'}</strong><p>Se cuentan los módulos vinculados a su máquina.</p></div></td></tr>}

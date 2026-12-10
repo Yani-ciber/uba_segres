@@ -53,6 +53,7 @@ public sealed class SegresDbContext(DbContextOptions<SegresDbContext> options) :
             b.Property(x => x.Serie).HasMaxLength(100);
             b.Property(x => x.Modelo).HasMaxLength(100);
             b.Property(x => x.Fabricante).HasMaxLength(100);
+            b.Property(x => x.ProduccionPorHora).HasPrecision(12, 2);
             b.Property(x => x.UnidadContador).HasMaxLength(30);
             b.Property(x => x.RowVersion).IsRowVersion();
             b.HasOne(x => x.Sede).WithMany().HasForeignKey(x => x.SedeId);
@@ -376,7 +377,7 @@ public sealed class MachineReader(SegresDbContext db) : IMachineReader
                     .ThenByDescending(order => order.OrdenMantenimientoId)
                     .Select(order => order.ContadorFinal).FirstOrDefault() ?? x.ContadorActual,
                 x.UnidadContador,
-                x.Critica, x.Activa, x.FechaPuestaServicio))
+                x.Critica, x.Activa, x.FechaPuestaServicio, x.ProduccionPorHora))
             .ToListAsync(cancellationToken);
         return new PageResult<MachineListItem>(items, page, pageSize, total);
     }
@@ -401,6 +402,7 @@ public sealed class MachineReader(SegresDbContext db) : IMachineReader
             UnidadContador = string.IsNullOrWhiteSpace(command.CounterUnit) ? null : command.CounterUnit.Trim(),
             Critica = command.Critical,
             FechaPuestaServicio = command.ProductionStartDate,
+            ProduccionPorHora = command.ProductionPerHour,
             Activa = true
         };
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -435,6 +437,7 @@ public sealed class MachineReader(SegresDbContext db) : IMachineReader
         machine.UnidadContador = string.IsNullOrWhiteSpace(command.CounterUnit) ? null : command.CounterUnit.Trim();
         machine.Critica = command.Critical;
         machine.FechaPuestaServicio = command.ProductionStartDate;
+        machine.ProduccionPorHora = command.ProductionPerHour;
         db.EventosAuditoria.Add(new EventoAuditoria
         {
             UsuarioId = userId, Accion = "MaquinaActualizada", Entidad = "Maquina",
@@ -872,6 +875,7 @@ public sealed class AnalyticsReader(SegresDbContext db) : IAnalyticsReader
                 machine.MaquinaId,
                 machine.Nombre,
                 machine.FechaPuestaServicio,
+                machine.ProduccionPorHora,
                 Site = machine.Sede == null ? "" : machine.Sede.Nombre
             })
             .ToListAsync(cancellationToken);
@@ -882,6 +886,7 @@ public sealed class AnalyticsReader(SegresDbContext db) : IAnalyticsReader
                 machine.MaquinaId,
                 machine.Nombre,
                 machine.FechaPuestaServicio,
+                machine.ProduccionPorHora,
                 Site = machine.Site.Length > 0 ? machine.Site :
                     Normalize(machine.Nombre) is "DC1" or "MC2" ? "Miraflores" : "Independencia"
             })
@@ -922,15 +927,17 @@ public sealed class AnalyticsReader(SegresDbContext db) : IAnalyticsReader
             return windows;
         }
 
-        (decimal Hours, int Days) MachineSchedule(DateOnly? machineStart, int year, int month)
+        (decimal Hours, decimal CleaningHours, int Days) MachineSchedule(DateOnly? machineStart, int year, int month)
         {
             var firstDay = new DateOnly(year, month, 1);
             var lastDay = new DateOnly(year, month, DateTime.DaysInMonth(year, month));
-            decimal total = 0;
+            decimal totalMinutes = 0;
+            decimal cleaningMinutes = 0;
             var scheduledDates = new HashSet<DateOnly>();
-            void AddShift(DateTime start, DateTime end)
+            decimal AddShift(DateTime start, DateTime end)
             {
                 var cursor = start;
+                decimal eligibleMinutes = 0;
                 while (cursor < end)
                 {
                     var date = DateOnly.FromDateTime(cursor);
@@ -939,11 +946,14 @@ public sealed class AnalyticsReader(SegresDbContext db) : IAnalyticsReader
                     if (date.Year == year && date.Month == month && date.DayOfWeek != DayOfWeek.Sunday &&
                         !holidayDates.Contains(date) && (!machineStart.HasValue || machineStart.Value <= date))
                     {
-                        total += (decimal)(sliceEnd - cursor).TotalHours;
+                        var minutes = (decimal)(sliceEnd - cursor).TotalMinutes;
+                        totalMinutes += minutes;
+                        eligibleMinutes += minutes;
                         scheduledDates.Add(date);
                     }
                     cursor = sliceEnd;
                 }
+                return eligibleMinutes;
             }
 
             for (var date = firstDay.AddDays(-1); date <= lastDay; date = date.AddDays(1))
@@ -962,10 +972,16 @@ public sealed class AnalyticsReader(SegresDbContext db) : IAnalyticsReader
                     var start = date.ToDateTime(shift.Start);
                     var endDate = shift.EndNextDay ? date.AddDays(1) : date;
                     var end = endDate.ToDateTime(shift.End);
-                    if (end > start) AddShift(start, end);
+                    if (end > start)
+                    {
+                        var includedMinutes = AddShift(start, end);
+                        var fullShiftMinutes = (decimal)(end - start).TotalMinutes;
+                        if (includedMinutes > 0 && fullShiftMinutes > 0)
+                            cleaningMinutes += Math.Min(includedMinutes, 70m * includedMinutes / fullShiftMinutes);
+                    }
                 }
             }
-            return (total, scheduledDates.Count);
+            return (totalMinutes / 60m, cleaningMinutes / 60m, scheduledDates.Count);
         }
 
         var machineMonthly = scheduleMachines.SelectMany(machine => Enumerable.Range(1, throughMonth).Select(month =>
@@ -976,9 +992,21 @@ public sealed class AnalyticsReader(SegresDbContext db) : IAnalyticsReader
                 .Sum(row => row.Minutes!.Value) / 60m;
             var comparisonDowntime = samples.Where(row => row.MachineId == machine.MaquinaId && row.Year == comparisonYear && row.Month == month && row.Minutes.HasValue)
                 .Sum(row => row.Minutes!.Value) / 60m;
+            var baselineProductiveBeforeStops = Math.Max(0, baselineSchedule.Hours - baselineSchedule.CleaningHours);
+            var comparisonProductiveBeforeStops = Math.Max(0, comparisonSchedule.Hours - comparisonSchedule.CleaningHours);
+            var baselineAvailable = Math.Max(0, baselineProductiveBeforeStops - baselineDowntime);
+            var comparisonAvailable = Math.Max(0, comparisonProductiveBeforeStops - comparisonDowntime);
+            var baselineLost = Math.Min(baselineDowntime, baselineProductiveBeforeStops);
+            var comparisonLost = Math.Min(comparisonDowntime, comparisonProductiveBeforeStops);
             return new CorrectiveOkrMachineMonth(machine.MaquinaId, machine.Nombre, machine.Site, month,
-                baselineSchedule.Days, baselineSchedule.Hours, baselineDowntime, Math.Max(0, baselineSchedule.Hours - baselineDowntime),
-                comparisonSchedule.Days, comparisonSchedule.Hours, comparisonDowntime, Math.Max(0, comparisonSchedule.Hours - comparisonDowntime));
+                baselineSchedule.Days, baselineSchedule.Hours, baselineDowntime, baselineAvailable,
+                baselineSchedule.CleaningHours, machine.ProduccionPorHora,
+                machine.ProduccionPorHora is null ? null : decimal.Round(baselineAvailable * machine.ProduccionPorHora.Value, 2),
+                machine.ProduccionPorHora is null ? null : decimal.Round(baselineLost * machine.ProduccionPorHora.Value, 2),
+                comparisonSchedule.Days, comparisonSchedule.Hours, comparisonDowntime, comparisonAvailable,
+                comparisonSchedule.CleaningHours,
+                machine.ProduccionPorHora is null ? null : decimal.Round(comparisonAvailable * machine.ProduccionPorHora.Value, 2),
+                machine.ProduccionPorHora is null ? null : decimal.Round(comparisonLost * machine.ProduccionPorHora.Value, 2));
         })).ToList();
         var sites = scheduleMachines.Select(machine => machine.Site).Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(site => site, StringComparer.OrdinalIgnoreCase).ToList();
@@ -993,11 +1021,15 @@ public sealed class AnalyticsReader(SegresDbContext db) : IAnalyticsReader
             var rows = machineMonthly.Where(row => row.Month == month && string.Equals(row.Site, site, StringComparison.OrdinalIgnoreCase)).ToList();
             var baselineScheduled = rows.Sum(row => row.BaselineScheduledHours);
             var comparisonScheduled = rows.Sum(row => row.ComparisonScheduledHours);
+            var baselineCleaning = rows.Sum(row => row.BaselineCleaningHours);
+            var comparisonCleaning = rows.Sum(row => row.ComparisonCleaningHours);
             var baselineDowntime = rows.Sum(row => row.BaselineDowntimeHours);
             var comparisonDowntime = rows.Sum(row => row.ComparisonDowntimeHours);
+            var baselineAvailable = Math.Max(0, baselineScheduled - baselineCleaning - baselineDowntime);
+            var comparisonAvailable = Math.Max(0, comparisonScheduled - comparisonCleaning - comparisonDowntime);
             return new CorrectiveOkrSiteMonth(site, month, CalendarWorkingDays(baselineYear), CalendarWorkingDays(comparisonYear),
-                baselineScheduled, baselineDowntime, Math.Max(0, baselineScheduled - baselineDowntime),
-                comparisonScheduled, comparisonDowntime, Math.Max(0, comparisonScheduled - comparisonDowntime));
+                baselineScheduled, baselineDowntime, baselineAvailable, baselineCleaning,
+                comparisonScheduled, comparisonDowntime, comparisonAvailable, comparisonCleaning);
         })).ToList();
         return new CorrectiveMaintenanceOkr(baselineYear, comparisonYear, throughMonth, maintenanceType, years, baseline, comparison,
             reduction, reductionPercent, monthly, siteMonthly, machineMonthly);

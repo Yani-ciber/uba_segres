@@ -62,3 +62,10 @@
 
 .okr-spare-history-button{width:30px;height:30px;display:inline-grid;place-items:center;border:1px solid #d8e7e5;border-radius:8px;background:#fff;color:#198b80;cursor:pointer}.okr-spare-history-button:hover{background:#edf7f5;border-color:#a9d6d0}.okr-spare-history-button:focus-visible{outline:2px solid #438f82;outline-offset:2px}.okr-spare-history-dialog{width:min(100%,640px)}.okr-spare-history-dialog>.table-scroll{max-height:55vh}.okr-spare-history-message{display:grid;place-items:center;min-height:130px;padding:22px;color:#8090a1;font-size:14px;text-align:center}@media(max-width:600px){.okr-spare-history-dialog{padding:16px}.okr-spare-history-dialog .table-scroll{overflow-x:auto}}
 .okr-spare-projection-table{min-width:1080px}.okr-spare-projection-table td{vertical-align:middle}.okr-spare-projection-table td:nth-child(3),.okr-spare-projection-table td:nth-child(4),.okr-spare-projection-table td:nth-child(5),.okr-spare-projection-table td:nth-child(6){min-width:125px}.okr-spare-projection-table td small{display:block;margin-top:4px;line-height:1.35;white-space:normal}
+
+.okr-spare-success{border-color:#cfe8dd;background:#f6fbf8}.okr-spare-success .metric-icon{background:#e6f4ed;color:#21805d}.okr-spare-success .metric-value{color:#21805d}
+
+.okr-spare-info{border-color:#cfe0f2;background:#f7faff}.okr-spare-info .metric-icon{background:#eaf2fc;color:#3976b8}.okr-spare-info .metric-value{color:#3976b8}
+
+.okr-module-export{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:36px;white-space:nowrap}
+@media(max-width:760px){.okr-module-export{grid-column:1/-1}}

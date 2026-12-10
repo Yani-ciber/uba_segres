@@ -12,8 +12,8 @@ type OkrData = {
   baselineYear: number; comparisonYear: number; throughMonth: number; maintenanceType: string; years: number[];
   baseline: Period; comparison: Period; reductionMinutes: number | null; reductionPercent: number | null;
   monthly: { month: number; baselineAverageMinutes: number | null; baselineCount: number; comparisonAverageMinutes: number | null; comparisonCount: number; baselineTotalMinutes: number; comparisonTotalMinutes: number }[];
-  machineMonthly: { machineId: number; machine: string; site: string; month: number; baselineWorkingDays: number; baselineScheduledHours: number; baselineDowntimeHours: number; baselineAvailableHours: number; comparisonWorkingDays: number; comparisonScheduledHours: number; comparisonDowntimeHours: number; comparisonAvailableHours: number }[];
-  siteMonthly: { site: string; month: number; baselineWorkingDays: number; comparisonWorkingDays: number; baselineScheduledHours: number; baselineDowntimeHours: number; baselineAvailableHours: number; comparisonScheduledHours: number; comparisonDowntimeHours: number; comparisonAvailableHours: number }[];
+  machineMonthly: { machineId: number; machine: string; site: string; month: number; baselineWorkingDays: number; baselineScheduledHours: number; baselineDowntimeHours: number; baselineAvailableHours: number; baselineCleaningHours: number; productionPerHour: number | null; baselineEstimatedUnits: number | null; baselineLostUnits: number | null; comparisonWorkingDays: number; comparisonScheduledHours: number; comparisonDowntimeHours: number; comparisonAvailableHours: number; comparisonCleaningHours: number; comparisonEstimatedUnits: number | null; comparisonLostUnits: number | null }[];
+  siteMonthly: { site: string; month: number; baselineWorkingDays: number; comparisonWorkingDays: number; baselineScheduledHours: number; baselineDowntimeHours: number; baselineAvailableHours: number; baselineCleaningHours: number; comparisonScheduledHours: number; comparisonDowntimeHours: number; comparisonAvailableHours: number; comparisonCleaningHours: number }[];
 };
 
 const months = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -146,16 +146,18 @@ function KpiOnePage() {
   const siteMonthlyRows = (data?.monthly ?? []).map(monthRow => {
     const rows = (data?.siteMonthly ?? []).filter(row => row.month === monthRow.month && (!selectedSite || row.site === selectedSite));
     const sum = (pick: (row: OkrData['siteMonthly'][number]) => number) => rows.reduce((total, row) => total + pick(row), 0);
-    return { month: monthRow.month, baselineWorkingDays: rows[0]?.baselineWorkingDays ?? 0, comparisonWorkingDays: rows[0]?.comparisonWorkingDays ?? 0, baselineScheduled: sum(row => row.baselineScheduledHours), baselineDowntime: sum(row => row.baselineDowntimeHours), baselineAvailable: sum(row => row.baselineAvailableHours), comparisonScheduled: sum(row => row.comparisonScheduledHours), comparisonDowntime: sum(row => row.comparisonDowntimeHours), comparisonAvailable: sum(row => row.comparisonAvailableHours) };
+    return { month: monthRow.month, baselineWorkingDays: rows[0]?.baselineWorkingDays ?? 0, comparisonWorkingDays: rows[0]?.comparisonWorkingDays ?? 0, baselineScheduled: sum(row => row.baselineScheduledHours), baselineCleaning: sum(row => row.baselineCleaningHours), baselineDowntime: sum(row => row.baselineDowntimeHours), baselineAvailable: sum(row => row.baselineAvailableHours), comparisonScheduled: sum(row => row.comparisonScheduledHours), comparisonCleaning: sum(row => row.comparisonCleaningHours), comparisonDowntime: sum(row => row.comparisonDowntimeHours), comparisonAvailable: sum(row => row.comparisonAvailableHours) };
   });
   const siteMonthlyTotals = siteMonthlyRows.reduce((total, row) => ({
     baselineScheduled: total.baselineScheduled + row.baselineScheduled,
+    baselineCleaning: total.baselineCleaning + row.baselineCleaning,
     baselineDowntime: total.baselineDowntime + row.baselineDowntime,
     baselineAvailable: total.baselineAvailable + row.baselineAvailable,
     comparisonScheduled: total.comparisonScheduled + row.comparisonScheduled,
+    comparisonCleaning: total.comparisonCleaning + row.comparisonCleaning,
     comparisonDowntime: total.comparisonDowntime + row.comparisonDowntime,
     comparisonAvailable: total.comparisonAvailable + row.comparisonAvailable,
-  }), { baselineScheduled: 0, baselineDowntime: 0, baselineAvailable: 0, comparisonScheduled: 0, comparisonDowntime: 0, comparisonAvailable: 0 });
+  }), { baselineScheduled: 0, baselineCleaning: 0, baselineDowntime: 0, baselineAvailable: 0, comparisonScheduled: 0, comparisonCleaning: 0, comparisonDowntime: 0, comparisonAvailable: 0 });
   const siteTablePageSize = 6;
   const siteTablePageCount = Math.max(1, Math.ceil(siteMonthlyRows.length / siteTablePageSize));
   const visibleSiteMonthlyRows = siteMonthlyRows.slice((siteTablePage - 1) * siteTablePageSize, siteTablePage * siteTablePageSize);
@@ -177,11 +179,11 @@ function KpiOnePage() {
   const exportMachineDetail = () => {
     const quote = (value: string) => `"${value.replaceAll('"', '""')}"`;
     const decimal = (value: number) => value.toFixed(2).replace('.', ',');
-    const headers = ['MES', 'SEDE', 'MAQUINA', `PROGRAMADAS ${baselineYear} (h)`, `PARADAS ${baselineYear} (h)`, `NETAS ${baselineYear} (h)`, `PROGRAMADAS ${comparisonYear} (h)`, `PARADAS ${comparisonYear} (h)`, `NETAS ${comparisonYear} (h)`];
+    const headers = ['MES', 'SEDE', 'MAQUINA', `PROGRAMADAS ${baselineYear} (h)`, `LIMPIEZA ${baselineYear} (h)`, `PARADAS ${baselineYear} (h)`, `NETAS ${baselineYear} (h)`, `PROGRAMADAS ${comparisonYear} (h)`, `LIMPIEZA ${comparisonYear} (h)`, `PARADAS ${comparisonYear} (h)`, `NETAS ${comparisonYear} (h)`];
     const rows = machineRowsForExport.map(row => [
       months[row.month - 1], row.site, row.machine,
-      decimal(row.baselineScheduledHours), decimal(row.baselineDowntimeHours), decimal(row.baselineAvailableHours),
-      decimal(row.comparisonScheduledHours), decimal(row.comparisonDowntimeHours), decimal(row.comparisonAvailableHours),
+      decimal(row.baselineScheduledHours), decimal(row.baselineCleaningHours), decimal(row.baselineDowntimeHours), decimal(row.baselineAvailableHours),
+      decimal(row.comparisonScheduledHours), decimal(row.comparisonCleaningHours), decimal(row.comparisonDowntimeHours), decimal(row.comparisonAvailableHours),
     ]);
     const csv = '\uFEFF' + [headers, ...rows].map(row => row.map(value => quote(String(value))).join(';')).join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -249,12 +251,12 @@ function KpiOnePage() {
                 <td>{hours(row.baselineScheduled)}</td><td className="okr-site-stoppage">{hours(row.baselineDowntime)}</td><td className="okr-site-net-hours">{hours(row.baselineAvailable)}</td>
                 <td>{hours(row.comparisonScheduled)}</td><td className="okr-site-stoppage">{hours(row.comparisonDowntime)}</td><td className="okr-site-net-hours">{hours(row.comparisonAvailable)}</td>
               </tr>
-              {expandedSiteMonth === row.month && <tr className="okr-site-expanded-row"><td colSpan={8}><span><strong>{baselineYear}:</strong> {number(row.baselineWorkingDays)} días laborables</span><span><strong>{comparisonYear}:</strong> {number(row.comparisonWorkingDays)} días laborables</span></td></tr>}
+              {expandedSiteMonth === row.month && <tr className="okr-site-expanded-row"><td colSpan={8}><span><strong>{baselineYear}:</strong> {number(row.baselineWorkingDays)} días laborables · {hours(row.baselineCleaning)} de limpieza y cierre</span><span><strong>{comparisonYear}:</strong> {number(row.comparisonWorkingDays)} días laborables · {hours(row.comparisonCleaning)} de limpieza y cierre</span></td></tr>}
             </Fragment>
           ))}
       </tbody>{!loading && siteMonthlyRows.length > 0 && <tfoot><tr><th>TOTAL</th><td></td><td>{hours(siteMonthlyTotals.baselineScheduled)}</td><td className="okr-site-stoppage">{hours(siteMonthlyTotals.baselineDowntime)}</td><td className="okr-site-net-hours">{hours(siteMonthlyTotals.baselineAvailable)}</td><td>{hours(siteMonthlyTotals.comparisonScheduled)}</td><td className="okr-site-stoppage">{hours(siteMonthlyTotals.comparisonDowntime)}</td><td className="okr-site-net-hours">{hours(siteMonthlyTotals.comparisonAvailable)}</td></tr></tfoot>}</table></div>
       <div className="table-footer"><span>Mostrando {siteMonthlyRows.length ? (siteTablePage - 1) * siteTablePageSize + 1 : 0}–{Math.min(siteTablePage * siteTablePageSize, siteMonthlyRows.length)} de {siteMonthlyRows.length} meses</span><div className="pagination"><button aria-label="Pagina anterior" disabled={siteTablePage <= 1} onClick={() => setSiteTablePage(page => Math.max(1, page - 1))}><ChevronLeft size={16}/></button><span className="page-indicator"><span className="page-current">{siteTablePage}</span><span className="page-count">de {siteTablePageCount}</span></span><button aria-label="Pagina siguiente" disabled={siteTablePage >= siteTablePageCount} onClick={() => setSiteTablePage(page => Math.min(siteTablePageCount, page + 1))}><ChevronRight size={16}/></button></div></div>
-      <div className="okr-table-footnote"><span>NETAS = PROGRAMADAS - PARADAS.</span><span>Paradas: intervenciones con duracion valida.</span></div>
+      <div className="okr-table-footnote"><span>NETAS = PROGRAMADAS - 70 min por turno (incluye limpieza y cierre) - PARADAS.</span><span>Las fechas feriadas y los domingos no cuentan como horas programadas.</span></div>
     </section>
     <section className="panel analytics-chart-panel okr-chart-panel okr-machine-stoppage-panel">
       <div className="panel-heading"><div><h2>Horas de parada por máquina</h2><p className="muted">{months[machineDetailMonth - 1]} · {typeLabel} · {selectedSite || 'todas las sedes'}.</p></div></div>
@@ -268,7 +270,7 @@ function KpiOnePage() {
         {loading ? <tr><td colSpan={7}><div className="skeleton"/></td></tr> : visibleMachineDetailRows.length ? visibleMachineDetailRows.map(row => <tr key={row.machineId}><td><strong className="table-primary">{row.machine}</strong></td><td>{hours(row.baselineScheduledHours)}</td><td className="okr-site-stoppage">{hours(row.baselineDowntimeHours)}</td><td className="okr-site-net-hours">{hours(row.baselineAvailableHours)}</td><td>{hours(row.comparisonScheduledHours)}</td><td className="okr-site-stoppage">{hours(row.comparisonDowntimeHours)}</td><td className="okr-site-net-hours">{hours(row.comparisonAvailableHours)}</td></tr>) : <tr><td colSpan={7}><div className="empty-table"><strong>No hay máquinas para este mes y sede</strong></div></td></tr>}
       </tbody>{!loading && machineDetailRows.length > 0 && <tfoot><tr><th>Total {months[machineDetailMonth - 1].toLowerCase()}</th><td>{hours(machineDetailTotals.baselineScheduled)}</td><td className="okr-site-stoppage">{hours(machineDetailTotals.baselineDowntime)}</td><td className="okr-site-net-hours">{hours(machineDetailTotals.baselineAvailable)}</td><td>{hours(machineDetailTotals.comparisonScheduled)}</td><td className="okr-site-stoppage">{hours(machineDetailTotals.comparisonDowntime)}</td><td className="okr-site-net-hours">{hours(machineDetailTotals.comparisonAvailable)}</td></tr></tfoot>}</table></div>
       <div className="table-footer"><span>Mostrando {machineDetailRows.length ? (machineDetailPage - 1) * machineDetailPageSize + 1 : 0}–{Math.min(machineDetailPage * machineDetailPageSize, machineDetailRows.length)} de {machineDetailRows.length} máquinas</span><div className="pagination"><button aria-label="Página anterior" disabled={machineDetailPage <= 1} onClick={() => setMachineDetailPage(page => Math.max(1, page - 1))}><ChevronLeft size={16}/></button><span className="page-indicator"><span className="page-current">{machineDetailPage}</span><span className="page-count">de {machineDetailPageCount}</span></span><button aria-label="Página siguiente" disabled={machineDetailPage >= machineDetailPageCount} onClick={() => setMachineDetailPage(page => Math.min(machineDetailPageCount, page + 1))}><ChevronRight size={16}/></button></div></div>
-      <div className="okr-table-footnote"><span>PARADAS = intervenciones con duración válida.</span><span>NETAS = programadas − paradas.</span></div>
+      <div className="okr-table-footnote"><span>NETAS = programadas − 70 min por turno (incluye limpieza) − paradas válidas.</span><span>Producción estimada = horas netas × unidades por hora.</span></div>
     </section>
 
   </>;

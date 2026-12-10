@@ -182,7 +182,7 @@ public sealed class MachinesController(IMachineReader reader, SegresDbContext db
         {
             var id = await reader.CreateAsync(new CreateMachineCommand(request.Code, request.Name,
                 request.Model, request.Serial, request.Manufacturer, request.Counter,
-                request.CounterUnit, request.Critical, request.ProductionStartDate, request.SiteId), userId, cancellationToken);
+                request.CounterUnit, request.Critical, request.ProductionStartDate, request.SiteId, request.ProductionPerHour), userId, cancellationToken);
             return id is null
                 ? Conflict(new ProblemDetails { Status = 409, Title = "Ya existe una máquina con ese código." })
                 : StatusCode(StatusCodes.Status201Created, new { id });
@@ -203,7 +203,7 @@ public sealed class MachinesController(IMachineReader reader, SegresDbContext db
             return BadRequest(new { message = "Selecciona una sede activa para la máquina." });
         var result = await reader.UpdateAsync(id, new UpdateMachineCommand(request.Code, request.Name,
             request.Model, request.Serial, request.Manufacturer, request.Counter,
-            request.CounterUnit, request.Critical, request.ProductionStartDate, request.SiteId), userId, cancellationToken);
+            request.CounterUnit, request.Critical, request.ProductionStartDate, request.SiteId, request.ProductionPerHour), userId, cancellationToken);
         if (!result.Found) return NotFound();
         if (result.CodeConflict)
             return Conflict(new ProblemDetails { Status = 409, Title = "Ya existe una máquina con ese código." });
@@ -231,6 +231,7 @@ public sealed class NewMachineRequest
     [StringLength(100)] public string? Serial { get; init; }
     [StringLength(100)] public string? Manufacturer { get; init; }
     [Range(0, long.MaxValue)] public long? Counter { get; init; }
+    [Range(typeof(decimal), "0", "9999999999.99")] public decimal? ProductionPerHour { get; init; }
     [StringLength(30)] public string? CounterUnit { get; init; }
     public bool Critical { get; init; }
     public DateOnly? ProductionStartDate { get; init; }
@@ -245,6 +246,7 @@ public sealed class UpdateMachineRequest
     [StringLength(100)] public string? Serial { get; init; }
     [StringLength(100)] public string? Manufacturer { get; init; }
     [Range(0, long.MaxValue)] public long? Counter { get; init; }
+    [Range(typeof(decimal), "0", "9999999999.99")] public decimal? ProductionPerHour { get; init; }
     [StringLength(30)] public string? CounterUnit { get; init; }
     public bool Critical { get; init; }
     public DateOnly? ProductionStartDate { get; init; }

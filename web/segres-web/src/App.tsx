@@ -23,16 +23,18 @@ import MachineModulesAdminPage from './pages/MachineModulesAdminPage';
 import './Overview.css';
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
 const OkrPage = lazy(() => import('./pages/OkrPage'));
+const ProductionPage = lazy(() => import('./pages/ProductionPage'));
 
 type AuthUser = { id: string; username: string; displayName: string; role: string; mustChangePassword: boolean; canReviewRegistrations: boolean; permissions: string[] };
 
-const navigationPermissions: Record<string, string> = { '/': 'dashboard.view', '/mantenimientos': 'mantenimientos.view', '/mantenimientos/importar': 'mantenimientos.import', '/operaciones': 'operaciones.view', '/maquinas': 'maquinas.view', '/modulos': 'maquinas.view', '/analitica': 'graficas.view', '/okr': 'graficas.view', '/facturas': 'facturacion.view', '/calendario': 'calendario.view', '/proveedor': 'catalogos.manage', '/turnos': 'turnos.manage', '/administracion/usuarios': 'users.manage', '/administracion/catalogos': 'catalogos.manage', '/administracion/modulos-maquina': 'maquinas.edit' };
+const navigationPermissions: Record<string, string> = { '/': 'dashboard.view', '/mantenimientos': 'mantenimientos.view', '/mantenimientos/importar': 'mantenimientos.import', '/operaciones': 'operaciones.view', '/produccion': 'graficas.view', '/maquinas': 'maquinas.view', '/modulos': 'maquinas.view', '/analitica': 'graficas.view', '/okr': 'graficas.view', '/facturas': 'facturacion.view', '/calendario': 'calendario.view', '/proveedor': 'catalogos.manage', '/turnos': 'turnos.manage', '/administracion/usuarios': 'users.manage', '/administracion/catalogos': 'catalogos.manage', '/administracion/modulos-maquina': 'maquinas.edit' };
 
 const navigation = [
   { label: 'Resumen', to: '/', icon: Gauge },
   { label: 'Mantenimientos', to: '/mantenimientos', icon: Wrench },
   { label: 'Carga masiva', to: '/mantenimientos/importar', icon: FileSpreadsheet },
   { label: 'Operaciones', to: '/operaciones', icon: Activity },
+  { label: 'Producción', to: '/produccion', icon: ChartNoAxesCombined },
   { label: 'OKR', to: '/okr', icon: Target },
   { label: 'Módulos', to: '/modulos', icon: Puzzle },
   { label: 'Máquinas', to: '/maquinas', icon: Boxes },
@@ -46,7 +48,7 @@ const navigation = [
 ];
 
 const navigationGroups = [
-  { key: 'operacion', label: 'Operaci\u00f3n', icon: Wrench, paths: ['/mantenimientos', '/mantenimientos/importar', '/operaciones', '/maquinas', '/modulos'] },
+  { key: 'operacion', label: 'Operaci\u00f3n', icon: Wrench, paths: ['/mantenimientos', '/mantenimientos/importar', '/operaciones', '/produccion', '/maquinas', '/modulos'] },
   { key: 'seguimiento', label: 'Seguimiento', icon: ChartNoAxesCombined, paths: ['/okr', '/analitica', '/facturas', '/calendario'] },
   { key: 'planificacion', label: 'Planificaci\u00f3n', icon: ClipboardCheck, paths: ['/proveedor', '/turnos'] },
 ];
@@ -179,6 +181,7 @@ export default function App() {
         <Route path="/mantenimientos" element={hasPermission('mantenimientos.view') ? <MaintenancesPage canCreate={canCreateMaintenance} canEdit={canEditMaintenance} canDelete={canDeleteMaintenance}/> : <Navigate to="/" replace/>}/>
         <Route path="/mantenimientos/importar" element={canImport ? <MaintenanceImportPage/> : <Navigate to="/" replace/>}/>
         <Route path="/operaciones" element={hasPermission('operaciones.view') ? <OperationsPage/> : <Navigate to="/" replace/>}/>
+        <Route path="/produccion" element={hasPermission('graficas.view') ? <Suspense fallback={<div className="panel">Cargando producción…</div>}><ProductionPage/></Suspense> : <Navigate to="/" replace/>}/>
         <Route path="/inventario" element={hasPermission('inventario.view') ? <InventoryPage/> : <Navigate to="/" replace/>}/>
         <Route path="/costos" element={hasPermission('costos.view') ? <CostsPage/> : <Navigate to="/" replace/>}/>
         <Route path="/facturas" element={hasPermission('facturacion.view') ? <InvoicesPage/> : <Navigate to="/" replace/>}/>

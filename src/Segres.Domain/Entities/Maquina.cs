@@ -12,6 +12,7 @@ public sealed class Maquina
     public string? Fabricante { get; set; }
     public DateOnly? FechaPuestaServicio { get; set; }
     public long? ContadorActual { get; set; }
+    public decimal? ProduccionPorHora { get; set; }
     public string? UnidadContador { get; set; }
     public bool Critica { get; set; }
     public bool Activa { get; set; }

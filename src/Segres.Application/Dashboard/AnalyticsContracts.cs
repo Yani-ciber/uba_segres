@@ -15,11 +15,13 @@ public sealed record CorrectiveOkrMonth(int Month, decimal? BaselineAverageMinut
     decimal ComparisonTotalMinutes);
 public sealed record CorrectiveOkrMachineMonth(int MachineId, string Machine, string Site, int Month,
     int BaselineWorkingDays, decimal BaselineScheduledHours, decimal BaselineDowntimeHours, decimal BaselineAvailableHours,
-    int ComparisonWorkingDays, decimal ComparisonScheduledHours, decimal ComparisonDowntimeHours, decimal ComparisonAvailableHours);
+    decimal BaselineCleaningHours, decimal? ProductionPerHour, decimal? BaselineEstimatedUnits, decimal? BaselineLostUnits,
+    int ComparisonWorkingDays, decimal ComparisonScheduledHours, decimal ComparisonDowntimeHours, decimal ComparisonAvailableHours,
+    decimal ComparisonCleaningHours, decimal? ComparisonEstimatedUnits, decimal? ComparisonLostUnits);
 public sealed record CorrectiveOkrSiteMonth(string Site, int Month,
     int BaselineWorkingDays, int ComparisonWorkingDays,
-    decimal BaselineScheduledHours, decimal BaselineDowntimeHours, decimal BaselineAvailableHours,
-    decimal ComparisonScheduledHours, decimal ComparisonDowntimeHours, decimal ComparisonAvailableHours);
+    decimal BaselineScheduledHours, decimal BaselineDowntimeHours, decimal BaselineAvailableHours, decimal BaselineCleaningHours,
+    decimal ComparisonScheduledHours, decimal ComparisonDowntimeHours, decimal ComparisonAvailableHours, decimal ComparisonCleaningHours);
 public sealed record CorrectiveMaintenanceOkr(int BaselineYear, int ComparisonYear, int ThroughMonth, string MaintenanceType,
     IReadOnlyList<int> Years, CorrectiveOkrPeriod Baseline, CorrectiveOkrPeriod Comparison,
     decimal? ReductionMinutes, decimal? ReductionPercent,
