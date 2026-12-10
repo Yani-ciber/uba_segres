@@ -186,7 +186,7 @@ export default function App() {
         <Route path="/costos" element={hasPermission('costos.view') ? <CostsPage/> : <Navigate to="/" replace/>}/>
         <Route path="/facturas" element={hasPermission('facturacion.view') ? <InvoicesPage/> : <Navigate to="/" replace/>}/>
         <Route path="/analitica" element={hasPermission('graficas.view') ? <Suspense fallback={<div className="panel">Cargando gráficas…</div>}><AnalyticsPage/></Suspense> : <Navigate to="/" replace/>}/>
-        <Route path="/okr" element={hasPermission('graficas.view') ? <Suspense fallback={<div className="panel">Cargando OKR…</div>}><OkrPage/></Suspense> : <Navigate to="/" replace/>}/>
+        <Route path="/okr" element={hasPermission('graficas.view') ? <Suspense fallback={<div className="panel">Cargando OKR…</div>}><OkrPage canEditModuleReviews={canEditMaintenance}/></Suspense> : <Navigate to="/" replace/>}/>
         <Route path="/calendario" element={hasPermission('calendario.view') ? <CalendarPage/> : <Navigate to="/" replace/>}/>
         <Route path="/proveedor" element={hasPermission('catalogos.manage') ? <ProviderPlanPage/> : <Navigate to="/" replace/>}/>
         <Route path="/turnos" element={hasPermission('turnos.manage') ? <ShiftCoveragePage/> : <Navigate to="/" replace/>}/>

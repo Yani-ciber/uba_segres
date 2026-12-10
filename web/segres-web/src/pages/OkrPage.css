@@ -69,3 +69,4 @@
 
 .okr-module-export{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:36px;white-space:nowrap}
 @media(max-width:760px){.okr-module-export{grid-column:1/-1}}
+.module-review-toggle-row{display:flex;justify-content:flex-end;margin:-4px 0 8px}.module-review-toggle{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px}

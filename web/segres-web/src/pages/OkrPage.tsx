@@ -5,6 +5,7 @@ import EChart from '../components/EChart';
 import PreventivePlanKpi from './PreventivePlanKpi';
 import SparePartLifeKpi from './SparePartLifeKpi';
 import ModuleRecurrenceKpi from './ModuleRecurrenceKpi';
+import ModuleInspectionKpi from './ModuleInspectionKpi';
 import './OkrPage.css';
 
 type Period = { year: number; averageMinutes: number | null; validCount: number; missingTimeCount: number };
@@ -276,10 +277,10 @@ function KpiOnePage() {
   </>;
 }
 
-export default function OkrPage() {
+export default function OkrPage({ canEditModuleReviews = false }: { canEditModuleReviews?: boolean }) {
   const [selectedKpi, setSelectedKpi] = useState('kpi-1');
   return <>
-    <section className="panel okr-kpi-switcher"><div><p className="eyebrow">TABLERO DE OBJETIVOS Y RESULTADOS CLAVE</p><strong>Indicador</strong></div><select value={selectedKpi} onChange={event => setSelectedKpi(event.target.value)} aria-label="Selecciona el KPI"><option value="kpi-1">KPI-I · Tiempo promedio de mantenimiento</option><option value="kpi-2">KPI-II · Cumplimiento del plan preventivo</option><option value="kpi-3">KPI-III · Registros de módulos por máquina</option><option value="kpi-4">KPI-IV - Vida útil predictiva de repuestos</option></select></section>
-    {selectedKpi === 'kpi-2' ? <PreventivePlanKpi/> : selectedKpi === 'kpi-3' ? <ModuleRecurrenceKpi/> : selectedKpi === 'kpi-4' ? <SparePartLifeKpi/> : <KpiOnePage/>}
+    <section className="panel okr-kpi-switcher"><div><p className="eyebrow">TABLERO DE OBJETIVOS Y RESULTADOS CLAVE</p><strong>Indicador</strong></div><select value={selectedKpi} onChange={event => setSelectedKpi(event.target.value)} aria-label="Selecciona el KPI"><option value="kpi-1">KPI-I · Tiempo promedio de mantenimiento</option><option value="kpi-2">KPI-II · Cumplimiento del plan preventivo</option><option value="kpi-3">KPI-III · Registros de módulos por máquina</option><option value="kpi-4">KPI-IV · Vida útil predictiva de repuestos</option><option value="kpi-6">KPI-VI · Predicción de revisión de módulos</option></select></section>
+    {selectedKpi === 'kpi-2' ? <PreventivePlanKpi/> : selectedKpi === 'kpi-3' ? <ModuleRecurrenceKpi/> : selectedKpi === 'kpi-4' ? <SparePartLifeKpi/> : selectedKpi === 'kpi-6' ? <ModuleInspectionKpi canEdit={canEditModuleReviews}/> : <KpiOnePage/>}
   </>;
 }
